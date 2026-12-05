@@ -7,6 +7,7 @@ import { TENANT_TABLES } from '../db/rlsPolicies';
 const root = path.join(__dirname, '..', '..');
 const ddlFiles = [
     path.join(root, 'lib', 'database.ts'),
+    path.join(root, 'lib', 'db', 'masterSchema.ts'),
     path.join(root, 'lib', 'DeadLetterQueue.ts'),
     ...fs.readdirSync(path.join(root, 'lib', 'db', 'migrations'))
         .filter((f) => f.endsWith('.sql'))

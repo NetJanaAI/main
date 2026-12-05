@@ -1,6 +1,7 @@
 import { Pool, PoolClient } from 'pg';
 import format from 'pg-format';
 import { tenantRlsStatements } from './db/rlsPolicies';
+import { createMasterSchema } from './db/masterSchema';
 
 // Read database configuration from environment (supports direct DATABASE_URL or Vercel Supabase integration POSTGRES_URL)
 const DATABASE_URL = process.env.DATABASE_URL ||
@@ -1018,9 +1019,12 @@ export async function initDb() {
         `);
 
         // 21. Persistent RAG Vector Store & Company Wiki
+        // A failed statement aborts the whole transaction unless it is rolled back to a savepoint.
+        await client.query('SAVEPOINT pgvector');
         try {
             await client.query('CREATE EXTENSION IF NOT EXISTS vector;');
         } catch (extErr: any) {
+            await client.query('ROLLBACK TO SAVEPOINT pgvector');
             console.warn('[Database] pgvector extension not available or failed to load:', extErr.message);
         }
 
@@ -1150,6 +1154,8 @@ export async function initDb() {
                 );
             END $$;
         `);
+
+        await createMasterSchema((sql) => client.query(sql));
 
         // Single hardened isolation policy per tenant table. FORCE (so the policy also binds the
         // table owner) is opt-in: many background paths still call db.query without a tenant and
