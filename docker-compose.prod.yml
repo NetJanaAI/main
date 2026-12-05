@@ -24,6 +24,7 @@ services:
       - SERVE_FRONTEND=true
       # Values should be provided via Cloud Provider dashboard secrets
       - DATABASE_URL=${PGBOUNCER_DATABASE_URL}
+      - SYSTEM_DATABASE_URL=${SYSTEM_DATABASE_URL}
       - REDIS_URL=${REDIS_URL}
       - CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY}
@@ -69,6 +70,7 @@ services:
     environment:
       - NODE_ENV=production
       - DATABASE_URL=${PGBOUNCER_DATABASE_URL}
+      - SYSTEM_DATABASE_URL=${SYSTEM_DATABASE_URL}
       - REDIS_URL=${REDIS_URL}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY}
       - LITELLM_API_BASE=http://litellm:4000/v1
@@ -97,7 +99,7 @@ services:
     tmpfs:
       - /tmp
     environment:
-      - DATABASE_URL=${PGBOUNCER_DATABASE_URL}
+      - SYSTEM_DATABASE_URL=${SYSTEM_DATABASE_URL}
       - CONVOSPAN_WEBHOOK_URL=${CONVOSPAN_WEBHOOK_URL}
       - CONVOSPAN_API_KEY=${CONVOSPAN_API_KEY}
       - NETJANA_HMAC_SECRET=${NETJANA_HMAC_SECRET}

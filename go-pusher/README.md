@@ -60,7 +60,7 @@ go test ./pusher/...
 | `CONVOSPAN_WEBHOOK_URL` | ✅ | ConvoSpan receiver POST endpoint |
 | `CONVOSPAN_API_KEY` | ✅ | `x-api-key` sent on every push |
 | `NETJANA_HMAC_SECRET` | ✅ | Outbound HMAC signing secret |
-| `DATABASE_URL` | ✅ | Postgres connection string (same as Node.js app) |
+| `SYSTEM_DATABASE_URL` | ✅ | Postgres connection as the `netjana_system` role, because the pusher reads leads for every organization |
 | `CONVOSPAN_CAMPAIGN_ID` | ➕ | Route signals to a specific campaign |
 | `PUSHER_MAX_RETRIES` | ➕ | Retry limit (default: 3) |
 | `PUSHER_TIMEOUT_SEC` | ➕ | HTTP timeout per attempt in seconds (default: 10) |

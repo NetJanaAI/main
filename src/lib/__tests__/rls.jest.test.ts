@@ -1,6 +1,8 @@
 // Runs the shipped policy SQL against a real Postgres (PGlite, in process).
 import { PGlite } from '@electric-sql/pglite';
-import { tenantRlsStatements, TenantTable } from '../db/rlsPolicies';
+import fs from 'fs';
+import path from 'path';
+import { tenantRlsStatements, SYSTEM_ROLE, TenantTable } from '../db/rlsPolicies';
 
 const A = '11111111-1111-1111-1111-111111111111';
 const B = '22222222-2222-2222-2222-222222222222';
@@ -24,7 +26,8 @@ async function setup(force: boolean) {
         ALTER TABLE lead_cards OWNER TO tbl_owner;
         GRANT SELECT, INSERT, UPDATE, DELETE ON scrape_results, lead_cards TO app_rw;
     `);
-    for (const s of tenantRlsStatements({ force, tables })) await pg.exec(s);
+    await pg.exec(`CREATE ROLE ${SYSTEM_ROLE} NOLOGIN; GRANT SELECT, INSERT, UPDATE, DELETE ON scrape_results, lead_cards TO ${SYSTEM_ROLE};`);
+    for (const s of tenantRlsStatements({ force, tables, systemAccess: true })) await pg.exec(s);
     return pg;
 }
 
@@ -92,9 +95,28 @@ describe('tenant RLS policy', () => {
         expect(await countAs(pg, 'postgres', A, 'scrape_results')).toBe(2);
     });
 
+    it('a session setting cannot widen what a tenant role reads', async () => {
+        const pg = await setup(true);
+        await pg.exec("SELECT set_config('app.bypass_rls', 'true', false)");
+        expect(await countAs(pg, 'app_rw', A, 'scrape_results')).toBe(1);
+        expect(await countAs(pg, 'app_rw', null, 'lead_cards')).toBe(0);
+    });
+
+    it('the system role reads and writes across tenants', async () => {
+        const pg = await setup(true);
+        expect(await countAs(pg, SYSTEM_ROLE, null, 'scrape_results')).toBe(2);
+        await pg.exec(`BEGIN; SET LOCAL ROLE ${SYSTEM_ROLE}; INSERT INTO lead_cards VALUES (9, '${B}'); ROLLBACK;`);
+    });
+
+    it('no shipped source relies on a bypass setting', () => {
+        for (const file of ['../database.ts', '../db/rlsPolicies.ts', '../../core/rag/VanishProtocol.ts']) {
+            expect(fs.readFileSync(path.join(__dirname, file), 'utf8')).not.toContain('bypass_rls');
+        }
+    });
+
     it('is idempotent', async () => {
         const pg = await setup(true);
-        for (const s of tenantRlsStatements({ force: true, tables })) await pg.exec(s);
+        for (const s of tenantRlsStatements({ force: true, tables, systemAccess: true })) await pg.exec(s);
         expect(await countAs(pg, 'app_rw', A, 'lead_cards')).toBe(1);
     });
 });

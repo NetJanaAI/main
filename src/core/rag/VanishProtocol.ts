@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { db, pool } from '../../lib/database';
+import { db, getSystemPool } from '../../lib/database';
 import { deleteKeysMatching } from '../../lib/cache';
 import { TENANT_TABLES, TenantTable } from '../../lib/db/rlsPolicies';
 import { TenantRAGStore } from './TenantRAGStore';
@@ -73,14 +73,12 @@ export class VanishProtocol {
      */
     static async purge(organizationId: string) {
         if (!UUID.test(organizationId)) throw new Error('[Vanish] organizationId must be a UUID.');
-        if (!pool) throw new Error('Database is not initialized (DATABASE_URL missing).');
         console.warn(`[Vanish] Initiating GDPR HARD PURGE for Org: ${organizationId}`);
 
-        const client = await pool.connect();
+        const client = await getSystemPool().connect();
         let screenshots: string[];
         try {
             await client.query('BEGIN');
-            await client.query("SELECT set_config('app.bypass_rls', 'true', true)");
 
             const shots = await client.query(
                 `SELECT screenshot_path FROM scrape_results WHERE organization_id = $1 AND screenshot_path IS NOT NULL

@@ -62,7 +62,7 @@ async function testRLS() {
         }
 
         // 4. Query as system (bypass RLS)
-        console.log('[RLS-Test] Verifying query as System (bypass_rls)...');
+        console.log('[RLS-Test] Verifying query on the system connection...');
         const resultSystem = await db.queryAsSystem(
             'SELECT company_name, org_id FROM lead_cards WHERE org_id IN ($1, $2)',
             [tenantA_id, tenantB_id]
@@ -70,7 +70,7 @@ async function testRLS() {
         console.log(`[RLS-Test] System query returned ${resultSystem.rows.length} rows.`);
         resultSystem.rows.forEach(r => console.log(`  - Row: ${r.company_name} (org: ${r.org_id})`));
         if (resultSystem.rows.length !== 2) {
-            throw new Error('RLS Failure: System query failed to bypass RLS restrictions.');
+            throw new Error('RLS Failure: system connection cannot see both tenants.');
         }
 
         console.log('[RLS-Test] ✅ SUCCESS! Row Level Security and System Bypass verified.');

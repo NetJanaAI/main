@@ -44,6 +44,11 @@ function validateEnv() {
         missing.push('CREDENTIAL_ENCRYPTION_KEY (generate with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))")'); 
     }
 
+    // Cross-tenant work logs in as its own database role.
+    if (isProduction && !process.env.SYSTEM_DATABASE_URL) {
+        missing.push('SYSTEM_DATABASE_URL (see docs/rls-rollout.md)');
+    }
+
     // P0-5 Fix: Require API_KEY_SECRET in production for API key hashing.
     if (isProduction && !process.env.API_KEY_SECRET) {
         missing.push('API_KEY_SECRET');

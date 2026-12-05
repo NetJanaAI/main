@@ -17,12 +17,12 @@ const clientCalls: string[] = [];
 const deleteKeysMatching = jest.fn(async (_pattern: string) => 0);
 
 jest.mock('../../../lib/database', () => ({
-    pool: {
+    getSystemPool: () => ({
         connect: async () => ({
             query: async (sql: string, params?: any[]) => { clientCalls.push(sql); return pg.query(sql, params); },
             release: () => undefined,
         }),
-    },
+    }),
     db: { query: jest.fn() },
 }));
 jest.mock('../TenantRAGStore', () => ({ TenantRAGStore: class { clearStore = async () => undefined; } }));
@@ -192,12 +192,10 @@ describe('VanishProtocol.purge', () => {
             expect(b.purged_at).toBeNull();
         });
 
-        it('does everything on one connection, in one transaction, with the RLS bypass set inside it', () => {
+        it('does everything on one connection, in one transaction, on the system connection', () => {
             const begin = clientCalls.findIndex((s) => /^BEGIN/i.test(s.trim()));
-            const bypass = clientCalls.findIndex((s) => /app\.bypass_rls/.test(s));
             const commit = clientCalls.findIndex((s) => /^COMMIT/i.test(s.trim()));
             expect(begin).toBe(0);
-            expect(bypass).toBeGreaterThan(begin);
             expect(commit).toBe(clientCalls.length - 1);
         });
 

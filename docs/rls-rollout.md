@@ -3,9 +3,27 @@
 ## What the policy does
 `initDb` (see `src/lib/db/rlsPolicies.ts`) gives each tenant table one policy, `tenant_isolation`:
 rows are visible and writable only when the table's tenant column equals
-`app.current_organization_id`, or `app.bypass_rls = 'true'` (set by `queryAsSystem`).
+`app.current_organization_id`. No session setting widens this. Cross-tenant work uses a separate login,
+`netjana_system`, which has its own `system_access` policy.
 A connection with no tenant context sees nothing. The same SQL is exercised by
 `src/lib/__tests__/rls.jest.test.ts` against a real Postgres (PGlite).
+
+## The system role (required before deploying)
+Used by `queryAsSystem`, `withSystemTransaction`, the tenant data purge and `go-pusher`, through
+`SYSTEM_DATABASE_URL`. Create it as the database owner, then restart the app so `initDb` installs its policy:
+```sql
+CREATE ROLE netjana_system LOGIN PASSWORD '<from your secret store>' NOSUPERUSER NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO netjana_system;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO netjana_system;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO netjana_system;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO netjana_system;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO netjana_system;
+```
+Never grant `netjana_system` to the application's tenant role or any other role: a member can switch to it.
+On a new database, run `initDb` once before the `GRANT ... ON ALL` lines, or run them again afterwards.
+Point `SYSTEM_DATABASE_URL` straight at Postgres; the bundled PgBouncer is configured for one login only.
+Production refuses to start without it, and `initDb` fails outside development and test if the role is missing.
+In development and test, system work falls back to `DATABASE_URL`.
 
 ## Two ways RLS silently does nothing
 1. **The app connects as the table owner, a superuser, or a role with `BYPASSRLS`.**
@@ -26,7 +44,7 @@ A connection with no tenant context sees nothing. The same SQL is exercised by
    Keep the owner role for migrations only (`initDb` needs DDL rights).
 2. **The tenant setting did not reach the statement.** `queryWithOrg` and `queryAsSystem` previously issued
    `set_config(..., true)` outside a transaction, so the setting vanished before the real query. They now wrap
-   `BEGIN` / `set_config` / query / `COMMIT` on one client (also required behind pgbouncer transaction pooling).
+   `BEGIN` / `set_config` / query / `COMMIT` on one client (`queryWithOrg` only now) (also required behind pgbouncer transaction pooling).
 
 ## Turning on FORCE
 `RLS_FORCE=true` makes `initDb` run `FORCE ROW LEVEL SECURITY` (default is `NO FORCE`, so deploying this change
@@ -49,5 +67,3 @@ then enable `RLS_FORCE` in staging first.
 
 ## Not covered
 `org_registry`, `entity_merge_log` and `canonical_entity_cache` are shared reference data with no tenant column.
-`app.bypass_rls` is a plain session setting: any SQL injection that can run `set_config` can lift isolation, which is
-why `SEC-PARAMETERIZED-SQL` in `scripts/verify-security.ts` matters.
