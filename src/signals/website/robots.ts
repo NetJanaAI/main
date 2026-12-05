@@ -8,12 +8,26 @@ export interface RobotsRules {
 
 const BOT_TOKEN = 'netjanasignalsbot';
 
-interface Rule { allow: boolean; pattern: RegExp; length: number }
+interface Rule { allow: boolean; pattern: string; length: number }
 
-function toPattern(path: string): RegExp {
-    const anchored = path.endsWith('$');
-    const body = (anchored ? path.slice(0, -1) : path).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-    return new RegExp(`^${body}${anchored ? '$' : ''}`);
+function matchesPattern(path: string, pattern: string): boolean {
+    const anchored = pattern.endsWith('$');
+    const parts = (anchored ? pattern.slice(0, -1) : pattern).split('*');
+    if (!path.startsWith(parts[0])) return false;
+    if (anchored && parts.length === 1) return path === parts[0];
+    let offset = parts[0].length;
+    for (let i = 1; i < parts.length; i++) {
+        const part = parts[i];
+        if (!part) continue;
+        if (anchored && i === parts.length - 1) {
+            const last = path.lastIndexOf(part);
+            return last >= offset && last + part.length === path.length;
+        }
+        const next = path.indexOf(part, offset);
+        if (next < 0) return false;
+        offset = next + part.length;
+    }
+    return !anchored || parts[parts.length - 1] === '' || offset === path.length;
 }
 
 export function parseRobots(text: string): RobotsRules {
@@ -36,7 +50,7 @@ export function parseRobots(text: string): RobotsRules {
             lastWasAgent = true;
         } else if ((field === 'allow' || field === 'disallow') && current) {
             lastWasAgent = false;
-            if (value) current.rules.push({ allow: field === 'allow', pattern: toPattern(value), length: value.length });
+            if (value) current.rules.push({ allow: field === 'allow', pattern: value, length: value.length });
         } else {
             lastWasAgent = false;
         }
@@ -51,7 +65,7 @@ export function parseRobots(text: string): RobotsRules {
         allows(path: string) {
             let best: Rule | null = null;
             for (const rule of rules) {
-                if (!rule.pattern.test(path)) continue;
+                if (!matchesPattern(path, rule.pattern)) continue;
                 if (!best || rule.length > best.length || (rule.length === best.length && rule.allow)) best = rule;
             }
             return best ? best.allow : true;

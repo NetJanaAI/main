@@ -31,9 +31,12 @@ jest.mock('../../../lib/cache', () => ({ deleteKeysMatching }));
 
 import { VanishProtocol } from '../VanishProtocol';
 import { TENANT_TABLES } from '../../../lib/db/rlsPolicies';
+import { createMasterSchema } from '../../../lib/db/masterSchema';
 
 const RETAINED = ['audit_logs', 'rag_audit_log'];
 const purgeable = TENANT_TABLES.filter((t) => !RETAINED.includes(t.table));
+const masterTables = new Set(['companies', 'master_employees', 'quarantine_employees', 'company_aliases',
+    'employment_history', 'import_batches', 'filter_definitions', 'saved_filter_views']);
 const ddlSource = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'lib', 'database.ts'), 'utf8');
 
 function schemaStatements(): string[] {
@@ -99,6 +102,19 @@ async function countFor(table: string, column: string, org: string) {
     return r.rows[0].n;
 }
 
+async function seedMasterRows(org: string, tag: string) {
+    const company = crypto.randomUUID();
+    const batch = crypto.randomUUID();
+    await pg.query('INSERT INTO companies (id, organization_id, domain, company_name) VALUES ($1, $2, $3, $4)', [company, org, `${tag}.example.test`, `Company ${tag}`]);
+    await pg.query('INSERT INTO import_batches (batch_id, organization_id, status) VALUES ($1, $2, $3)', [batch, org, 'staged']);
+    const employee = await pg.query<{ id: string }>('INSERT INTO master_employees (organization_id, company_id, full_name, email, batch_id) VALUES ($1, $2, $3, $4, $5) RETURNING id', [org, company, `Person ${tag}`, `${tag}@example.test`, batch]);
+    await pg.query('INSERT INTO quarantine_employees (organization_id, batch_id, raw_payload, rejection_reason) VALUES ($1, $2, $3, $4)', [org, batch, '{}', 'synthetic']);
+    await pg.query('INSERT INTO company_aliases (organization_id, company_id, alias, relation, approved_by) VALUES ($1, $2, $3, $4, $5)', [org, company, `alias ${tag}`, 'alias', 'reviewer']);
+    await pg.query('INSERT INTO employment_history (organization_id, employee_id, new_company) VALUES ($1, $2, $3)', [org, employee.rows[0].id, `Company ${tag}`]);
+    await pg.query('INSERT INTO filter_definitions (organization_id, filter_key, label, field_type, data_type, target_path) VALUES ($1, $2, $3, $4, $5, $6)', [org, 'email', 'Email', 'column', 'text', 'email']);
+    await pg.query('INSERT INTO saved_filter_views (organization_id, name, filter_payload, created_by) VALUES ($1, $2, $3, $4)', [org, 'Test', '{}', 'reviewer']);
+}
+
 let shots: string;
 let outside: string;
 
@@ -112,12 +128,18 @@ beforeAll(async () => {
              VALUES ($1, $2, $2, $3, $4, 'hash', 'sub_' || $2)`,
             [org, `tenant-${tag}`, `user_${tag}`, `org_${tag}`]);
     }
+    await pg.exec('BEGIN');
+    await createMasterSchema((sql) => pg.exec(sql));
+    await pg.exec('COMMIT');
     // Parents first: seed in the order initDb creates the tables.
     const created = [...ddlSource.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
-    const seedOrder = [...TENANT_TABLES].sort((x, y) => created.indexOf(x.table) - created.indexOf(y.table));
+    const seedOrder = TENANT_TABLES.filter((t) => !masterTables.has(t.table))
+        .sort((x, y) => created.indexOf(x.table) - created.indexOf(y.table));
     for (const t of seedOrder) {
         for (const org of [A, B]) await seedRow(t.table, t.column, org);
     }
+    await seedMasterRows(A, 'a');
+    await seedMasterRows(B, 'b');
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vanish-'));
     shots = path.join(root, 'data', 'screenshots');

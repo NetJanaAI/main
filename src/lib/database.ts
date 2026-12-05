@@ -2,6 +2,7 @@ import { Pool, PoolClient } from 'pg';
 import format from 'pg-format';
 import { tenantRlsStatements, SYSTEM_ROLE } from './db/rlsPolicies';
 import { devFallbacksAllowed } from './secrets';
+import { createMasterSchema } from './db/masterSchema';
 
 // Read database configuration from environment (supports direct DATABASE_URL or Vercel Supabase integration POSTGRES_URL)
 const DATABASE_URL = process.env.DATABASE_URL ||
@@ -1031,6 +1032,8 @@ export async function initDb() {
         await client.query(`ALTER TABLE wiki_revisions ENABLE ROW LEVEL SECURITY;`);
 
 
+
+        await createMasterSchema((sql) => client.query(sql));
 
         // Single hardened isolation policy per tenant table. FORCE (so the policy also binds the
         // table owner) is opt-in: many background paths still call db.query without a tenant and

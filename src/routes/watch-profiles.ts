@@ -13,7 +13,7 @@ const ProfileBody = z.object({
     regions: z.array(z.string().min(1).max(100)).max(100).optional(),
     min_amount: z.number().nonnegative().optional(),
 });
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 // Get all watch profiles
 router.get('/', async (req: Request, res: Response) => {
