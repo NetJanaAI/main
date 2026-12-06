@@ -1,0 +1,114 @@
+# Render Blueprint for NetJana. Holds no secrets: every `sync: false` value is typed
+# into the Render dashboard when the Blueprint is first applied.
+# See docs/render-deploy.md for the order of steps.
+services:
+  # API, UI and scrape worker in one process (ROLE is not "api_only"), so the worker and the app
+  # share one disk for data/screenshots. Split them once screenshots live in object storage.
+  - type: web
+    name: netjana-app
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: standard # 2 GB: the scrape worker runs Playwright. A guess until measured.
+    healthCheckPath: /health
+    disk:
+      name: netjana-data
+      mountPath: /app/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: SERVE_FRONTEND
+        value: "true"
+      - key: ROLE
+        value: all # anything except api_only keeps the scrape worker in this process
+      - key: LITELLM_API_BASE
+        value: http://netjana-litellm:4000/v1
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: netjana-redis
+          property: connectionString
+      # Baked into the browser bundle at build time (see the ARG in the Dockerfile).
+      - key: VITE_CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: DATABASE_URL # Supabase session pooler, user postgres.<project-ref>, port 5432
+        sync: false
+      - key: SYSTEM_DATABASE_URL # Supabase session pooler, user netjana_system.<project-ref>
+        sync: false
+      - key: METRICS_BEARER_TOKEN
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: LITELLM_MASTER_KEY
+        sync: false
+      - key: HMAC_SECRET
+        sync: false
+      - key: API_KEY_SECRET
+        sync: false
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        sync: false
+      - key: NETJANA_PULL_API_KEY
+        sync: false
+      - key: NETJANA_HMAC_SECRET
+        sync: false
+      - key: ALLOWED_INGEST_IPS
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: SLACK_WEBHOOK_URL
+        sync: false
+      - key: PAGERDUTY_ROUTING_KEY
+        sync: false
+
+  # Pushes leads to ConvoSpan. Reads every organization's leads, so it uses the system role.
+  - type: worker
+    name: netjana-go-pusher
+    runtime: docker
+    dockerfilePath: ./go-pusher/Dockerfile
+    dockerContext: ./go-pusher
+    plan: starter
+    envVars:
+      - key: PUSHER_MAX_RETRIES
+        value: "5"
+      - key: PUSHER_TIMEOUT_SEC
+        value: "15"
+      - key: SYSTEM_DATABASE_URL
+        sync: false
+      - key: CONVOSPAN_WEBHOOK_URL
+        sync: false
+      - key: CONVOSPAN_API_KEY
+        sync: false
+      - key: NETJANA_HMAC_SECRET
+        sync: false
+
+  # Model gateway, reachable only on Render's private network as netjana-litellm:4000.
+  - type: pserv
+    name: netjana-litellm
+    runtime: docker
+    dockerfilePath: ./deploy/litellm/Dockerfile
+    dockerContext: .
+    plan: starter
+    envVars:
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: netjana-redis
+          property: connectionString
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: LITELLM_MASTER_KEY
+        sync: false
+
+  # BullMQ needs noeviction, or queued jobs can be dropped when memory fills.
+  - type: keyvalue
+    name: netjana-redis
+    plan: starter
+    maxmemoryPolicy: noeviction
+    ipAllowList: [] # private network only
