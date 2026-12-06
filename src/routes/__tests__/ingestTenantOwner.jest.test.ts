@@ -1,6 +1,7 @@
 const add = jest.fn().mockResolvedValue({});
 
 jest.mock('../../lib/queue', () => ({ rawSignalsQueue: { add: (...a: any[]) => add(...a) } }));
+jest.mock('double-metaphone', () => ({ doubleMetaphone: (w: string) => [w.toUpperCase().slice(0, 4), ''] }));
 jest.mock('../../lib/cache', () => ({ cache: { set: jest.fn().mockResolvedValue('OK') } }));
 jest.mock('../../middleware/ingestAuth', () => ({
     ingestAuthGuard: (_req: any, _res: any, next: () => void) => next(),
