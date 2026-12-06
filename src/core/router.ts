@@ -4,6 +4,7 @@ import { resolveEntity } from './entity-resolver';
 import { KnowledgeGraphService } from './knowledge-graph';
 import { getSharedRedisClient } from '../lib/redis';
 import { RawSignal } from '../lib/schemas';
+import { enabledSourcesFrom } from '../lib/enabledSources';
 
 const redis = getSharedRedisClient();
 redis.on('error', (err) => {
@@ -27,14 +28,10 @@ async function isSourceEnabled(orgId: string, sourceId: string): Promise<boolean
     } else {
         const { db } = await import('../lib/database');
         const results = await db.query(
-            `SELECT source_id FROM source_configs WHERE org_id = $1 AND is_enabled = TRUE`,
+            `SELECT source_id, is_enabled FROM source_configs WHERE org_id = $1`,
             [orgId]
         );
-        enabledSources = results.rows.map(r => r.source_id);
-        // Default to all enabled if no config found (Phase 1 behavior)
-        if (enabledSources.length === 0) {
-            enabledSources = ['indiamart', 'gem', 'mca', 'zauba', 'webscrape', 'funding', 'naukri', 'rera', 'parivesh'];
-        }
+        enabledSources = enabledSourcesFrom(results.rows);
         await redis.setex(cacheKey, 3600, JSON.stringify(enabledSources));
     }
 
@@ -48,7 +45,9 @@ export function setupRouterWorker() {
         const signal: RawSignal = job.data;
 
         // 1. Resolve Entity
-        const org_id = await resolveEntity(signal.company_name_clean, signal.geo_state, signal.cin, signal.company_name_raw, signal.source_id, signal.geo_market);
+        const entity_id = await resolveEntity(signal.company_name_clean, signal.geo_state, signal.cin, signal.company_name_raw, signal.source_id, signal.geo_market);
+        // Ownership follows the tenant that ingested the signal; signals without one keep the company id.
+        const org_id = signal.tenant_id ?? entity_id;
 
         // 1.1 Enforcement: Source Autonomy
         const enabled = await isSourceEnabled(org_id, signal.source_id);
@@ -65,7 +64,7 @@ export function setupRouterWorker() {
         }
 
         // 1.1 Sync Knowledge Graph
-        await KnowledgeGraphService.syncSignal(signal, org_id);
+        if (signal.tenant_id) await KnowledgeGraphService.syncSignal(signal, signal.tenant_id);
 
         // 2. Recent Signals & Check Corroboration
         const recentKey = `org:${org_id}:recent_signals`;
@@ -107,6 +106,7 @@ export function setupRouterWorker() {
         const routedJobData = {
             signal,
             org_id,
+            entity_id,
             is_triangulated,
             triangulated_sources,
             routed_at: new Date().toISOString()
