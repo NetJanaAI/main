@@ -1,4 +1,5 @@
 import { TenantRAGStore } from "./TenantRAGStore";
+import { randomBytes } from 'node:crypto';
 
 export interface SignalData {
     companyName: string;
@@ -53,7 +54,7 @@ export class AnonymizationPipeline {
 
     private static addNoise(val: number): number {
         // Add ±10% noise jitter to prevent reverse-engineering
-        const jitter = (Math.random() * 0.2) - 0.1; // -10% to +10%
+        const jitter = (randomBytes(4).readUInt32BE(0) / 0x1_0000_0000 * 0.2) - 0.1;
         return val * (1 + jitter);
     }
 }

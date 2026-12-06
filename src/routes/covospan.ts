@@ -258,7 +258,8 @@ router.post('/test', async (req: any, res: Response) => {
         const result = await CovospanPusher.performTestPush(mockLead);
         res.json(result);
     } catch (e: any) {
-        res.status(502).json({ ok: false, error: e.message });
+        console.error('[covospan] Test push failed:', e);
+        res.status(502).json({ ok: false, error: 'Test push failed' });
     }
 });
 

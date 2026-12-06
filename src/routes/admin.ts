@@ -368,7 +368,8 @@ router.post('/integrations/craftmyfunnel/test', async (req: Request, res: Respon
         });
         return res.json(result);
     } catch (e: any) {
-        return res.status(502).json({ ok: false, error: e.message });
+        console.error('[admin] CraftMyFunnel push failed:', e);
+        return res.status(502).json({ ok: false, error: 'Push failed' });
     }
 });
 
