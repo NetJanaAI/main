@@ -1,0 +1,127 @@
+# NetJana on one Oracle Always Free VM (ARM A1 or x86 micro is too small; use A1).
+# Database stays on Supabase (session pooler). No PgBouncer here: Supabase already pools.
+# Usage and one-time setup: docs/oracle-deploy.md
+# Run: docker compose -f docker-compose.oracle.yml --env-file .env up -d --build
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: ${DATABASE_URL}
+  SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL}
+  REDIS_URL: redis://redis:6379
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+  LITELLM_API_BASE: http://litellm:4000/v1
+  LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+  CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY}
+  API_KEY_SECRET: ${API_KEY_SECRET}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  PAGERDUTY_ROUTING_KEY: ${PAGERDUTY_ROUTING_KEY:-}
+
+services:
+  # Public entrance: automatic HTTPS for NETJANA_DOMAIN, forwards to the app.
+  caddy:
+    image: caddy:2-alpine
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${NETJANA_DOMAIN} --to app:3000
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - app
+
+  app:
+    image: netjana-app:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Baked into the UI at build time; without it the UI ships in demo mode.
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY}
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.cache
+    environment:
+      <<: *app-env
+      PORT: 3000
+      SERVE_FRONTEND: "true"
+      ROLE: api_only
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY}
+      HMAC_SECRET: ${HMAC_SECRET}
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN}
+      NETJANA_PULL_API_KEY: ${NETJANA_PULL_API_KEY}
+      NETJANA_HMAC_SECRET: ${NETJANA_HMAC_SECRET}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      ALLOWED_INGEST_IPS: ${ALLOWED_INGEST_IPS:-}
+    volumes:
+      - netjana_data:/app/data
+    depends_on:
+      - redis
+      - litellm
+
+  scraper-worker:
+    image: netjana-app:latest
+    restart: always
+    command: npm run start:scraper
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.cache
+    environment:
+      <<: *app-env
+      ROLE: worker
+    volumes:
+      - netjana_data:/app/data
+    depends_on:
+      - redis
+      - litellm
+
+  go-pusher:
+    build:
+      context: ./go-pusher
+      dockerfile: Dockerfile
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL}
+      CONVOSPAN_WEBHOOK_URL: ${CONVOSPAN_WEBHOOK_URL}
+      CONVOSPAN_API_KEY: ${CONVOSPAN_API_KEY}
+      NETJANA_HMAC_SECRET: ${NETJANA_HMAC_SECRET}
+      PUSHER_MAX_RETRIES: 5
+      PUSHER_TIMEOUT_SEC: 15
+
+  # BullMQ needs noeviction; appendonly keeps queued jobs across restarts.
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+  litellm:
+    build:
+      context: .
+      dockerfile: deploy/litellm/Dockerfile
+    restart: always
+    environment:
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - redis
+
+volumes:
+  netjana_data:
+  redis_data:
+  caddy_data:
