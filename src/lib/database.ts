@@ -1,6 +1,7 @@
 import { Pool, PoolClient } from 'pg';
 import format from 'pg-format';
-import { tenantRlsStatements } from './db/rlsPolicies';
+import { tenantRlsStatements, SYSTEM_ROLE } from './db/rlsPolicies';
+import { devFallbacksAllowed } from './secrets';
 import { createMasterSchema } from './db/masterSchema';
 
 // Read database configuration from environment (supports direct DATABASE_URL or Vercel Supabase integration POSTGRES_URL)
@@ -10,27 +11,31 @@ const DATABASE_URL = process.env.DATABASE_URL ||
     process.env.POSTGRES_URL_NON_POOLING ||
     process.env.SUPABASE_POSTGRES_URL;
 
+function createPool(connectionString: string, max: number): Pool {
+    return new Pool({
+        connectionString,
+        ssl: process.env.NODE_ENV === 'production'
+            ? {
+                rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false',
+                ca: process.env.PG_SSL_CA_CERT
+                    ? process.env.PG_SSL_CA_CERT
+                    : (process.env.PG_SSL_CA_PATH
+                        ? require('fs').readFileSync(process.env.PG_SSL_CA_PATH, 'utf8')
+                        : undefined)
+              }
+            : false,
+        max,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000, // Fail fast if DB is unreachable
+    });
+}
+
 let pool: Pool | null = null;
 
 
 if (DATABASE_URL) {
     try {
-        pool = new Pool({
-            connectionString: DATABASE_URL,
-            ssl: process.env.NODE_ENV === 'production'
-                ? {
-                    rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false',
-                    ca: process.env.PG_SSL_CA_CERT
-                        ? process.env.PG_SSL_CA_CERT
-                        : (process.env.PG_SSL_CA_PATH
-                            ? require('fs').readFileSync(process.env.PG_SSL_CA_PATH, 'utf8')
-                            : undefined)
-                  }
-                : false,
-            max: 20, // Limit concurrent connections to avoid saturating DB
-            idleTimeoutMillis: 30000,
-            connectionTimeoutMillis: 5000, // Fail fast if DB is unreachable
-        });
+        pool = createPool(DATABASE_URL, 20); // Limit concurrent connections to avoid saturating DB
 
         pool.on('error', (err) => {
             console.error('[Database] Unexpected error on idle client', err);
@@ -42,6 +47,26 @@ if (DATABASE_URL) {
     }
 } else {
     console.warn('[Database] DATABASE_URL not provided. Postgres persistence is disabled.');
+}
+
+let systemPool: Pool | null = null;
+
+/**
+ * Pool for work that spans tenants. It logs in as a separate database role (see
+ * docs/rls-rollout.md). Only development and test may fall back to the application pool.
+ */
+export function getSystemPool(): Pool {
+    const url = process.env.SYSTEM_DATABASE_URL;
+    if (url) {
+        if (!systemPool) {
+            systemPool = createPool(url, 3);
+            systemPool.on('error', (err) => console.error('[Database:System] Unexpected error on idle client', err));
+        }
+        return systemPool;
+    }
+    if (!devFallbacksAllowed()) throw new Error('SYSTEM_DATABASE_URL is required for cross-tenant work.');
+    if (!pool) throw new Error('Database is not initialized (DATABASE_URL missing).');
+    return pool;
 }
 
 /**
@@ -110,31 +135,18 @@ async function rollbackQuietly(client: PoolClient) {
 }
 
 /**
- * Executes a query with system-level privileges, bypassing tenant RLS scopes.
+ * Executes a query across tenants, on the system role's own connection.
  * Used for system workers (like pull APIs or canary alerts) that have validated
  * system-level authentication materials.
  */
 export async function queryAsSystem(text: string, params: any[]) {
-    if (!pool) {
-        throw new Error('Database is not initialized (DATABASE_URL missing).');
-    }
-
-    const client = await pool.connect();
     try {
-        await client.query('BEGIN');
-        await client.query("SELECT set_config('app.bypass_rls', 'true', true)");
-        const res = await client.query(text, params);
-        await client.query('COMMIT');
-        return res;
+        return await getSystemPool().query(text, params);
     } catch (error: any) {
-        await rollbackQuietly(client);
         console.error('[Database:System] Query error:', error.message);
         throw error;
-    } finally {
-        client.release();
     }
 }
-
 
 /**
  * P0-A Fix: Executes a function within a client transaction already scoped to the
@@ -177,17 +189,13 @@ export async function withOrgTransaction(
 }
 
 /**
- * Runs `fn` in one transaction with RLS bypassed, for system work that spans tenants
+ * Runs `fn` in one transaction on the system role's connection, for work that spans tenants
  * (for example applying a provider webhook). Rolls back if `fn` throws.
  */
 export async function withSystemTransaction(fn: (client: PoolClient) => Promise<void>): Promise<void> {
-    if (!pool) {
-        throw new Error('Database is not initialized (DATABASE_URL missing).');
-    }
-    const client = await pool.connect();
+    const client = await getSystemPool().connect();
     try {
         await client.query('BEGIN');
-        await client.query("SELECT set_config('app.bypass_rls', 'true', true)");
         await fn(client);
         await client.query('COMMIT');
     } catch (e) {
@@ -869,88 +877,17 @@ export async function initDb() {
         await client.query(`ALTER TABLE campaigns ENABLE ROW LEVEL SECURITY;`);
         await client.query(`ALTER TABLE llm_usage_logs ENABLE ROW LEVEL SECURITY;`);
 
-        // Create Policies (Simplified for demonstration - in production these use current_setting('app.current_organization_id'))
-        // For the sake of this standalone/covospan agentic demo, we assume the 'organization_id' column is the partition key.
-        const rlsTables = ['scrape_results', 'lead_influence_data', 'roi_exports', 'campaigns', 'organization_seats', 'audit_logs', 'graph_nodes', 'graph_edges', 'outreach_logs', 'approval_queue'];
-        for (const table of rlsTables) {
-            await client.query(`
-                DO $$
-                BEGIN
-                    IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = '${table}' AND policyname = 'org_isolation_policy') THEN
-                        DROP POLICY org_isolation_policy ON ${table};
-                    END IF;
-                    CREATE POLICY org_isolation_policy ON ${table}
-                    USING (
-                        current_setting('app.bypass_rls', true) = 'true'
-                        OR organization_id = current_setting('app.current_organization_id')::uuid
-                    );
-                END $$;
-            `);
-        }
 
-        // DB-02: lead_cards uses org_id TEXT (not organization_id UUID).
-        // Policy must cast current_setting to TEXT for comparison to work correctly.
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'lead_cards' AND policyname = 'org_isolation_policy_lead_cards') THEN
-                    DROP POLICY org_isolation_policy_lead_cards ON lead_cards;
-                END IF;
-                CREATE POLICY org_isolation_policy_lead_cards ON lead_cards
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
 
-        // Separate policy for llm_usage_logs using org_id instead of organization_id
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'llm_usage_logs' AND policyname = 'org_isolation_policy_usage') THEN
-                    DROP POLICY org_isolation_policy_usage ON llm_usage_logs;
-                END IF;
-                CREATE POLICY org_isolation_policy_usage ON llm_usage_logs
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
+
 
         // Enable RLS on covospan tables
         await client.query(`ALTER TABLE covospan_configs ENABLE ROW LEVEL SECURITY;`);
         await client.query(`ALTER TABLE covospan_push_log ENABLE ROW LEVEL SECURITY;`);
 
-        // Separate policies for covospan tables using org_id
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'covospan_configs' AND policyname = 'org_isolation_policy_covospan_configs') THEN
-                    DROP POLICY org_isolation_policy_covospan_configs ON covospan_configs;
-                END IF;
-                CREATE POLICY org_isolation_policy_covospan_configs ON covospan_configs
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
 
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'covospan_push_log' AND policyname = 'org_isolation_policy_covospan_push_log') THEN
-                    DROP POLICY org_isolation_policy_covospan_push_log ON covospan_push_log;
-                END IF;
-                CREATE POLICY org_isolation_policy_covospan_push_log ON covospan_push_log
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
+
+
 
 
         // 19. Intelligence Source Autonomy (Phase 10)
@@ -967,20 +904,7 @@ export async function initDb() {
         await client.query(`CREATE INDEX IF NOT EXISTS idx_source_configs_org ON source_configs (org_id);`);
         await client.query(`ALTER TABLE source_configs ENABLE ROW LEVEL SECURITY;`);
 
-        // Source Config RLS using org_id
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'source_configs' AND policyname = 'org_isolation_policy_sources') THEN
-                    DROP POLICY org_isolation_policy_sources ON source_configs;
-                END IF;
-                CREATE POLICY org_isolation_policy_sources ON source_configs
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
+
 
 
         // 20. Tender Watch Profiles (Phase 2)
@@ -999,20 +923,7 @@ export async function initDb() {
         await client.query(`CREATE INDEX IF NOT EXISTS idx_watch_profiles_org ON watch_profiles (org_id) WHERE is_active = TRUE;`);
         await client.query(`ALTER TABLE watch_profiles ENABLE ROW LEVEL SECURITY;`);
 
-        // Watch Profiles RLS using org_id
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'watch_profiles' AND policyname = 'org_isolation_policy_watch') THEN
-                    DROP POLICY org_isolation_policy_watch ON watch_profiles;
-                END IF;
-                CREATE POLICY org_isolation_policy_watch ON watch_profiles
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
+
 
         // 21. Persistent RAG Vector Store & Company Wiki
         // A failed statement aborts the whole transaction unless it is rolled back to a savepoint.
@@ -1076,19 +987,7 @@ export async function initDb() {
         await client.query(`CREATE INDEX IF NOT EXISTS idx_rag_embeddings_hash ON rag_embeddings (content_hash);`);
         await client.query(`ALTER TABLE rag_embeddings ENABLE ROW LEVEL SECURITY;`);
 
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'rag_embeddings' AND policyname = 'org_isolation_policy_rag') THEN
-                    DROP POLICY org_isolation_policy_rag ON rag_embeddings;
-                END IF;
-                CREATE POLICY org_isolation_policy_rag ON rag_embeddings
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
+
 
         // Wiki Pages & Revisions
         await client.query(`
@@ -1128,28 +1027,7 @@ export async function initDb() {
         await client.query(`ALTER TABLE wiki_pages ENABLE ROW LEVEL SECURITY;`);
         await client.query(`ALTER TABLE wiki_revisions ENABLE ROW LEVEL SECURITY;`);
 
-        await client.query(`
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'wiki_pages' AND policyname = 'org_isolation_policy_wiki') THEN
-                    DROP POLICY org_isolation_policy_wiki ON wiki_pages;
-                END IF;
-                CREATE POLICY org_isolation_policy_wiki ON wiki_pages
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
 
-                IF EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'wiki_revisions' AND policyname = 'org_isolation_policy_wiki_rev') THEN
-                    DROP POLICY org_isolation_policy_wiki_rev ON wiki_revisions;
-                END IF;
-                CREATE POLICY org_isolation_policy_wiki_rev ON wiki_revisions
-                USING (
-                    current_setting('app.bypass_rls', true) = 'true'
-                    OR org_id = current_setting('app.current_organization_id')
-                );
-            END $$;
-        `);
 
         await createMasterSchema((sql) => client.query(sql));
 
@@ -1157,7 +1035,15 @@ export async function initDb() {
         // table owner) is opt-in: many background paths still call db.query without a tenant and
         // would see no rows. See docs/rls-rollout.md before setting RLS_FORCE=true.
         const forceRls = process.env.RLS_FORCE === 'true';
-        for (const statement of tenantRlsStatements({ force: forceRls })) {
+        const systemRole = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [SYSTEM_ROLE]);
+        const systemAccess = systemRole.rows.length > 0;
+        if (!systemAccess) {
+            const missing = `Role ${SYSTEM_ROLE} does not exist. See docs/rls-rollout.md.`;
+            // Without its policy, system deletes (the tenant purge) would match no rows and still report success.
+            if (!devFallbacksAllowed()) throw new Error(missing);
+            console.warn(`[Database] ${missing} Cross-tenant policy not installed.`);
+        }
+        for (const statement of tenantRlsStatements({ force: forceRls, systemAccess })) {
             await client.query(statement);
         }
 

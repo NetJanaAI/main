@@ -63,7 +63,7 @@ func main() {
 
 	p := pusher.New(cfg)
 
-	dbURL := requireEnv("DATABASE_URL")
+	dbURL := requireEnv("SYSTEM_DATABASE_URL")
 	ctx   := context.Background()
 
 	dbClient, err := db.NewClient(ctx, dbURL)
@@ -299,7 +299,7 @@ Environment variables:
   CONVOSPAN_WEBHOOK_URL   (required) ConvoSpan receiver URL
   CONVOSPAN_API_KEY       (required) x-api-key for ConvoSpan
   NETJANA_HMAC_SECRET     (required) Outbound HMAC signing secret
-  DATABASE_URL            (required) Postgres connection string
+  SYSTEM_DATABASE_URL     (required) Postgres connection as the system role
   CONVOSPAN_CAMPAIGN_ID   (optional) Route to specific campaign
   PUSHER_MAX_RETRIES      (optional) Retry limit (default 3)
   PUSHER_TIMEOUT_SEC      (optional) HTTP timeout in seconds (default 10)

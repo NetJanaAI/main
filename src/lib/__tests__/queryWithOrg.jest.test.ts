@@ -34,11 +34,24 @@ describe('queryWithOrg', () => {
     });
 });
 
-describe('queryAsSystem', () => {
-    it('sets the bypass inside BEGIN..COMMIT on one client', async () => {
-        client.query.mockImplementation(async (sql: string) => { calls.push(sql.trim().split(/\s+/)[0].toUpperCase() + ':' + sql.trim()); return { rows: [] }; });
-        await database.queryAsSystem('SELECT 1', []);
-        expect(calls.map((c) => c.split(':')[0])).toEqual(['BEGIN', 'SELECT', 'SELECT', 'COMMIT']);
-        expect(calls[1]).toContain('app.bypass_rls');
+describe('system connection', () => {
+    afterEach(() => { process.env.NODE_ENV = 'test'; delete process.env.SYSTEM_DATABASE_URL; });
+
+    it('is required outside development and test', () => {
+        process.env.NODE_ENV = 'production';
+        expect(() => database.getSystemPool()).toThrow('SYSTEM_DATABASE_URL');
+    });
+
+    it('is a separate pool from the application pool', () => {
+        process.env.SYSTEM_DATABASE_URL = 'postgres://s:s@localhost:5432/db';
+        expect(database.getSystemPool()).not.toBe(database.pool);
+    });
+
+    it('wraps a system transaction in BEGIN..COMMIT without any session setting', async () => {
+        client.query.mockImplementation(async (sql: string) => { calls.push(sql); return { rows: [] }; });
+        process.env.SYSTEM_DATABASE_URL = 'postgres://s:s@localhost:5432/db';
+        await database.withSystemTransaction(async (c: any) => { await c.query('SELECT 1'); });
+        expect(calls).toEqual(['BEGIN', 'SELECT 1', 'COMMIT']);
     });
 });
+export {};

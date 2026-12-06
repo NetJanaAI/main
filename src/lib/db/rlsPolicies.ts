@@ -33,6 +33,9 @@ export const TENANT_TABLES: TenantTable[] = [
 ];
 
 export const POLICY_NAME = 'tenant_isolation';
+export const SYSTEM_POLICY_NAME = 'system_access';
+// Login used for cross-tenant system work. Never grant it to the application's tenant role.
+export const SYSTEM_ROLE = 'netjana_system';
 
 // Policies created by earlier migrations; dropped so exactly one policy governs each table.
 const LEGACY_POLICY_NAMES = [
@@ -48,14 +51,15 @@ function predicate({ column, type }: TenantTable): string {
     // so a connection with no tenant context matches no rows.
     const current = `NULLIF(current_setting('app.current_organization_id', true), '')`;
     const tenant = type === 'uuid' ? `${current}::uuid` : current;
-    return `(current_setting('app.bypass_rls', true) = 'true' OR ${column} = ${tenant})`;
+    return `(${column} = ${tenant})`;
 }
 
 /**
  * Idempotent statements that enable, optionally force, and (re)define the isolation policy.
+ * systemAccess adds the cross-tenant policy for SYSTEM_ROLE, which must already exist.
  * FORCE makes the policy bind the table owner too; superusers and BYPASSRLS roles still skip it.
  */
-export function tenantRlsStatements(options: { force: boolean; tables?: TenantTable[] }): string[] {
+export function tenantRlsStatements(options: { force: boolean; tables?: TenantTable[]; systemAccess?: boolean }): string[] {
     const statements: string[] = [];
     for (const t of options.tables ?? TENANT_TABLES) {
         for (const legacy of LEGACY_POLICY_NAMES) {
@@ -66,6 +70,10 @@ export function tenantRlsStatements(options: { force: boolean; tables?: TenantTa
         statements.push(`DROP POLICY IF EXISTS ${POLICY_NAME} ON ${t.table}`);
         const p = predicate(t);
         statements.push(`CREATE POLICY ${POLICY_NAME} ON ${t.table} USING ${p} WITH CHECK ${p}`);
+        statements.push(`DROP POLICY IF EXISTS ${SYSTEM_POLICY_NAME} ON ${t.table}`);
+        if (options.systemAccess) {
+            statements.push(`CREATE POLICY ${SYSTEM_POLICY_NAME} ON ${t.table} TO ${SYSTEM_ROLE} USING (true) WITH CHECK (true)`);
+        }
     }
     return statements;
 }
