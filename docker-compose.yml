@@ -19,6 +19,7 @@ services:
       - NODE_ENV=${NODE_ENV:-development}
       - PORT=3000
       - DATABASE_URL=postgres://netjana:netjana@postgres:5432/netjana
+      - SYSTEM_DATABASE_URL=postgres://netjana:netjana@postgres:5432/netjana
       - REDIS_URL=redis://redis:6379
       - OLLAMA_HOST=${OLLAMA_HOST:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY}
@@ -72,6 +73,7 @@ services:
     environment:
       - NODE_ENV=${NODE_ENV:-development}
       - DATABASE_URL=postgres://netjana:netjana@postgres:5432/netjana
+      - SYSTEM_DATABASE_URL=postgres://netjana:netjana@postgres:5432/netjana
       - REDIS_URL=redis://redis:6379
       - OLLAMA_HOST=${OLLAMA_HOST:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY}
@@ -107,7 +109,7 @@ services:
     tmpfs:
       - /tmp
     environment:
-      - DATABASE_URL=postgres://netjana:netjana@postgres:5432/netjana
+      - SYSTEM_DATABASE_URL=postgres://netjana:netjana@postgres:5432/netjana
       - CONVOSPAN_WEBHOOK_URL=${CONVOSPAN_WEBHOOK_URL}
       - CONVOSPAN_API_KEY=${CONVOSPAN_API_KEY}
       - NETJANA_HMAC_SECRET=${NETJANA_HMAC_SECRET}
