@@ -172,7 +172,8 @@ router.post('/craftmyfunnel/test', async (req: any, res) => {
         });
         res.json(result);
     } catch (error: any) {
-        res.status(502).json({ ok: false, error: error.message });
+        console.error('[api-manager] CraftMyFunnel test failed:', error);
+        res.status(502).json({ ok: false, error: 'Test failed' });
     }
 });
 

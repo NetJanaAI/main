@@ -43,7 +43,7 @@ router.post('/preview', upload.single('file'), async (req: TenantRequest, res: R
         console.error('[CSV Ingest Preview] Error:', err.message);
         return res.status(400).json({
             ok: false,
-            error: err.message || 'Failed to parse CSV file'
+            error: 'Failed to parse CSV file'
         });
     }
 });
@@ -96,7 +96,7 @@ router.post('/process', upload.single('file'), async (req: TenantRequest, res: R
         console.error('[CSV Ingest Process] Error:', err.message);
         return res.status(500).json({
             ok: false,
-            error: err.message || 'Failed to process CSV file'
+            error: 'Failed to process CSV file'
         });
     }
 });

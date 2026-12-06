@@ -14,6 +14,9 @@ const uuidTables = [
     'data_source_credentials', 'webhook_secrets', 'allowed_ips', 'craftmyfunnel_connections',
     'signal_observation', 'signal_confirmations',
     'archived_scrape_results', 'dead_letter_queue_archive',
+    // Child tables precede parents so VanishProtocol can delete without cascading business data.
+    'employment_history', 'quarantine_employees', 'company_aliases', 'master_employees',
+    'import_batches', 'companies', 'filter_definitions', 'saved_filter_views',
 ];
 const textOrgIdTables = [
     'lead_cards', 'llm_usage_logs', 'covospan_configs', 'covospan_push_log',

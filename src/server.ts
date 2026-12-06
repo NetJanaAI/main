@@ -320,18 +320,17 @@ app.use('/api', ipRateLimiter);
 //   authorization: { credentials: "<your-token>" }
 app.get('/metrics', async (req, res) => {
     const metricsToken = process.env.METRICS_BEARER_TOKEN;
-    if (metricsToken) {
-        const authHeader = req.headers.authorization;
-        if (!authHeader || authHeader !== `Bearer ${metricsToken}`) {
-            res.status(401).set('WWW-Authenticate', 'Bearer realm="metrics"').end('Unauthorized');
-            return;
-        }
+    const authHeader = req.headers.authorization;
+    if (metricsToken ? authHeader !== `Bearer ${metricsToken}` : process.env.NODE_ENV === 'production') {
+        res.status(401).set('WWW-Authenticate', 'Bearer realm="metrics"').end('Unauthorized');
+        return;
     }
     try {
         res.set('Content-Type', register.contentType);
         res.end(await register.metrics());
     } catch (e) {
-        res.status(500).end(e);
+        console.error('[metrics] Collection failed:', e);
+        res.status(500).end('Internal server error');
     }
 });
 
