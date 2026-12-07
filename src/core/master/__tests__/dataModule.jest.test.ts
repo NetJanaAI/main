@@ -4,6 +4,7 @@ import { createMasterSchema } from '../../../lib/db/masterSchema';
 import { importContacts, Query, wouldLoop } from '../importer';
 import { arrangeContacts, compileFilter, FilterError, Group, listFields, searchContacts } from '../filters';
 import { parseRow } from '../rows';
+import { listCompanies, setParent } from '../groups';
 
 const ORG = '11111111-1111-1111-1111-111111111111';
 const OTHER = '22222222-2222-2222-2222-222222222222';
@@ -116,6 +117,24 @@ describe('filters', () => {
 });
 
 describe('group links', () => {
+    it('counts contacts per company and department', async () => {
+        const companies = await listCompanies(query, ORG);
+        const byName = new Map(companies.map((c) => [c.name, c]));
+        expect(byName.get('Tata Steel')).toMatchObject({ parentId: byName.get('Tata')!.id, contacts: 1, departments: { Procurement: 1 } });
+        expect(byName.get('Tata')).toMatchObject({ parentId: null, contacts: 0 });
+        expect(await listCompanies(query, OTHER)).toEqual([]);
+    });
+
+    it('lets a person correct a parent, but never into a loop or across tenants', async () => {
+        const byName = new Map((await listCompanies(query, ORG)).map((c) => [c.name, c.id]));
+        const [tata, steel, acme] = ['Tata', 'Tata Steel', 'Acme'].map((n) => byName.get(n)!);
+        expect(await setParent(query, ORG, tata, steel)).toBe('loop');
+        expect(await setParent(query, ORG, acme, acme)).toBe('loop');
+        expect(await setParent(query, OTHER, acme, null)).toBe('not_found');
+        expect(await setParent(query, ORG, acme, tata)).toBeNull();
+        expect(await names(all({ field: 'group', operator: 'eq', value: 'tata' }))).toContain('Chitra Iyer');
+    });
+
     it('detects a loop', () => {
         const parents = new Map([['b', 'a'], ['c', 'b'], ['a', null]]);
         expect(wouldLoop(parents, 'a', 'c')).toBe(true);
