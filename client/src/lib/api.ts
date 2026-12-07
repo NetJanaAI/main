@@ -60,7 +60,8 @@ export class ApiError extends Error {
     }
 }
 
-export const apiFetch = async (url: string, options: RequestInit = {}) => {
+/** fetch with the sign-in token. Returns the response whatever its status. */
+export const authFetch = async (url: string, options: RequestInit = {}) => {
     const fullUrl = resolveApiUrl(url);
     const token = await getClerkToken();
     const headers = new Headers(options.headers);
@@ -74,21 +75,27 @@ export const apiFetch = async (url: string, options: RequestInit = {}) => {
         headers.set('Authorization', `Bearer ${token}`);
     }
 
-    try {
-        let response = await fetch(fullUrl, {
-            ...options,
-            headers
-        });
+    let response = await fetch(fullUrl, {
+        ...options,
+        headers
+    });
 
-        // A cached token can expire between requests: try once more with a fresh one before giving up.
-        if (response.status === 401 && token && !callerSetAuth) {
-            const fresh = await getClerkToken({ skipCache: true });
-            if (fresh) {
-                headers.set('Authorization', `Bearer ${fresh}`);
-                response = await fetch(fullUrl, { ...options, headers });
-            }
-            if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    // A cached token can expire between requests: try once more with a fresh one before giving up.
+    if (response.status === 401 && token && !callerSetAuth) {
+        const fresh = await getClerkToken({ skipCache: true });
+        if (fresh) {
+            headers.set('Authorization', `Bearer ${fresh}`);
+            response = await fetch(fullUrl, { ...options, headers });
         }
+        if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+
+    return response;
+};
+
+export const apiFetch = async (url: string, options: RequestInit = {}) => {
+    try {
+        const response = await authFetch(url, options);
 
         if (!response.ok) {
             let errorMsg = 'API request failed';

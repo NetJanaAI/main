@@ -13,7 +13,7 @@ import {
 import { io as socketIOClient } from 'socket.io-client';
 import EntityOrganogram from '../../components/EntityOrganogram';
 import EntityStatutoryCard from '../../components/EntityStatutoryCard';
-import { resolveApiUrl, API_BASE_URL } from '../../lib/api';
+import { API_BASE_URL, authFetch } from '../../lib/api';
 
 
 interface SearchResultPayload {
@@ -56,7 +56,7 @@ export const EntityIntelligence: React.FC = () => {
       setSearchParams(nextParams);
 
       try {
-        const response = await fetch(resolveApiUrl('/api/v1/entities/search'), {
+        const response = await authFetch('/api/v1/entities/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -118,7 +118,7 @@ export const EntityIntelligence: React.FC = () => {
 
       // Also trigger a background fetch to get the full updated entity object
       if (searchResult && searchResult.entity.entityId === data.entityId) {
-        fetch(resolveApiUrl(`/api/v1/entities/${data.entityId}/organogram`))
+        authFetch(`/api/v1/entities/${data.entityId}/organogram`)
           .then((res) => res.json())
           .then((updated) => {
             if (updated && updated.entity) {
