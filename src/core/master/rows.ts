@@ -1,0 +1,118 @@
+// Turns one uploaded CSV row into a clean contact, or says why it cannot be used. No database here.
+// The thresholds and lists below are the whole rule set: change them here and bump SCORE_VERSION.
+export const SCORE_VERSION = 'v1';
+export const MAX_ROWS = 20_000;
+const MAX_CUSTOM_KEYS = 30;
+const MAX_VALUE_LENGTH = 300;
+
+const ROLE_ACCOUNTS = new Set(['info', 'sales', 'admin', 'contact', 'support', 'hr', 'careers', 'accounts', 'noreply', 'no-reply', 'office', 'enquiry', 'marketing']);
+const FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'rediffmail.com', 'proton.me', 'protonmail.com', 'aol.com']);
+const PLACEHOLDER_NAMES = new Set(['test', 'na', 'n/a', 'none', 'null', 'unknown', 'xxx', '-', '.']);
+// Columns we refuse to store at all.
+const SENSITIVE = /(aadhaa?r|^pan$|pan_?(no|number|card)|passport|^ssn$|social_security|bank|account_?(no|number)|ifsc|iban|card_?(no|number)|cvv|password|health|medical|blood|religion|caste)/;
+
+const HEADERS = new Map<string, string>(Object.entries({
+    name: 'full_name', full_name: 'full_name', contact_name: 'full_name', employee_name: 'full_name',
+    first_name: 'first_name', last_name: 'last_name',
+    email: 'email', email_address: 'email', work_email: 'email',
+    phone: 'phone', mobile: 'phone', phone_number: 'phone', contact_number: 'phone',
+    linkedin: 'linkedin_url', linkedin_url: 'linkedin_url', linkedin_profile: 'linkedin_url',
+    department: 'department', dept: 'department', function: 'department',
+    seniority: 'seniority', level: 'seniority',
+    location: 'location', city: 'location',
+    company: 'company_name', company_name: 'company_name', organisation: 'company_name', organization: 'company_name', employer: 'company_name',
+    domain: 'company_domain', company_domain: 'company_domain', website: 'company_domain',
+    industry: 'industry', sector: 'industry',
+    parent_company: 'parent_company', parent: 'parent_company', group: 'parent_company', group_company: 'parent_company', group_name: 'parent_company',
+    tags: 'tags', segment: 'tags',
+}));
+
+export interface Contact {
+    full_name: string;
+    email: string | null;
+    phone: string | null;
+    linkedin_url: string | null;
+    department: string | null;
+    seniority: string | null;
+    location: string | null;
+    company_name: string | null;
+    company_domain: string | null;
+    industry: string | null;
+    parent_company: string | null;
+    tags: string[];
+    custom: Record<string, string>;
+    review_status: 'auto_approved' | 'needs_review';
+    correctness_score: number;
+}
+
+export type RowResult = { contact: Contact } | { reason: string };
+
+export function normaliseKey(header: string): string {
+    return header.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+}
+
+export function isSensitiveColumn(header: string): boolean {
+    return SENSITIVE.test(normaliseKey(header));
+}
+
+export function normaliseDomain(value: string): string | null {
+    const host = value.trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/^www\./, '').split(/[/?#:]/)[0];
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : null;
+}
+
+function normaliseLinkedin(value: string): string | null {
+    const match = /linkedin\.com\/(in|pub)\/([^/?#\s]+)/i.exec(value);
+    return match ? `https://www.linkedin.com/${match[1].toLowerCase()}/${match[2].toLowerCase()}` : null;
+}
+
+export function parseRow(raw: Record<string, string>): RowResult {
+    const known: Record<string, string> = {};
+    const custom: Record<string, string> = {};
+    for (const [header, cell] of Object.entries(raw)) {
+        const value = String(cell ?? '').trim();
+        const key = normaliseKey(header);
+        if (!key || !value || isSensitiveColumn(header)) continue;
+        const field = HEADERS.get(key);
+        if (field) known[field] ??= value.slice(0, MAX_VALUE_LENGTH);
+        else if (Object.keys(custom).length < MAX_CUSTOM_KEYS) custom[key] = value.slice(0, MAX_VALUE_LENGTH);
+    }
+
+    const name = known.full_name || [known.first_name, known.last_name].filter(Boolean).join(' ');
+    if (!name || PLACEHOLDER_NAMES.has(name.toLowerCase())) return { reason: 'missing_or_placeholder_name' };
+
+    const email = known.email?.toLowerCase() ?? null;
+    if (email && !/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/.test(email)) return { reason: 'malformed_email' };
+    const linkedin = known.linkedin_url ? normaliseLinkedin(known.linkedin_url) : null;
+    if (known.linkedin_url && !linkedin) return { reason: 'broken_linkedin_url' };
+    if (!email && !linkedin) return { reason: 'no_email_or_linkedin' };
+    const digits = known.phone?.replace(/\D/g, '');
+    if (digits !== undefined && (digits.length < 7 || digits.length > 15)) return { reason: 'invalid_phone' };
+
+    const [mailbox, mailDomain] = email ? email.split('@') : ['', ''];
+    const companyDomain = (known.company_domain ? normaliseDomain(known.company_domain) : null)
+        ?? (mailDomain && !FREE_MAIL.has(mailDomain) ? mailDomain : null);
+    const companyName = known.company_name ?? companyDomain;
+
+    const filled = [email, known.phone, linkedin, companyName, known.department, known.seniority].filter(Boolean).length;
+
+    return {
+        contact: {
+            full_name: name,
+            email,
+            phone: known.phone ?? null,
+            linkedin_url: linkedin,
+            department: known.department ?? null,
+            seniority: known.seniority ?? null,
+            location: known.location ?? null,
+            company_name: companyName,
+            company_domain: companyDomain,
+            industry: known.industry ?? null,
+            parent_company: known.parent_company ?? null,
+            tags: (known.tags ?? '').split(/[;|,]/).map((t) => t.trim()).filter(Boolean).slice(0, 10),
+            custom,
+            // A shared mailbox or a person with no company needs a human look.
+            review_status: email && !ROLE_ACCOUNTS.has(mailbox) && companyName ? 'auto_approved' : 'needs_review',
+            correctness_score: Math.round((filled / 6) * 1000) / 1000,
+        },
+    };
+}
