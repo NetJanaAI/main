@@ -1,4 +1,5 @@
 import { DeadLetterQueue } from "../lib/DeadLetterQueue";
+import { isTrue } from "../core/model-answers";
 import { TenantRAGStore } from "../core/rag/TenantRAGStore";
 import { Document as LangchainDocument } from "@langchain/core/documents";
 import { jsonToToon } from "../lib/ai/toon";
@@ -94,10 +95,11 @@ export class AdversarialCritic {
 
             // Consensus
             const signals = proposal.signals || [];
+            const isValid = isTrue(audit.isValid);
             const groundingScore = audit.groundingScore || 0;
             return {
-                frictionScore: audit.isValid ? proposal.frictionScore : audit.recommendedScore,
-                intentSummary: audit.isValid ? proposal.intentSummary : `[Verified] ${proposal.intentSummary}`,
+                frictionScore: isValid ? proposal.frictionScore : audit.recommendedScore,
+                intentSummary: isValid ? proposal.intentSummary : `[Verified] ${proposal.intentSummary}`,
                 verity_steps: [
                     { role: 'advocate', score: proposal.frictionScore },
                     { role: 'critic', score: audit.recommendedScore }
@@ -108,9 +110,9 @@ export class AdversarialCritic {
                     strategicAlpha: signals.filter((s: any) => s.category === 'STRATEGIC_ALPHA').map((s: any) => s.value)
                 },
                 groundingScore,
-                ceoIcebreaker: audit.isValid ? `Reviewing your ${signals[0]?.value || 'positioning'}...` : "Identified unique friction points.",
+                ceoIcebreaker: isValid ? `Reviewing your ${signals[0]?.value || 'positioning'}...` : "Identified unique friction points.",
                 // M-09: Derived from grounding score — only verified if critic confirms sufficient evidence
-                complianceVerified: audit.isValid && groundingScore >= 0.5,
+                complianceVerified: isValid && groundingScore >= 0.5,
                 citations: signals.map((s: any) => s.source_citation).filter(Boolean)
             };
         } catch (error) {

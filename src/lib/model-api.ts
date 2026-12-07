@@ -81,6 +81,8 @@ let demoModeWarned = false;
  * DEMO_MODE Fallback — returns mock JSON per role. No API call is made.
  * Activate by running without GOOGLE_API_KEY or OLLAMA_HOST in .env.
  */
+const MODEL_TIMEOUT_MS = 60_000;
+
 class FallbackLLM {
     private role: ModelRole;
     constructor(role: ModelRole) {
@@ -176,7 +178,8 @@ export async function callModel(opts: ModelCallOptions): Promise<string> {
                 : user + '\nReturn ONLY the JSON object. No markdown, no explanation.';
 
             const startTime = Date.now();
-            const res = await client.invoke([['system', system], ['user', userPrompt]]);
+            // Without a limit a stuck provider holds the worker for good.
+            const res = await client.invoke([['system', system], ['user', userPrompt]], { signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) });
             const duration = (Date.now() - startTime) / 1000;
             llmCallDuration.observe({ role, model: config.model }, duration);
 
