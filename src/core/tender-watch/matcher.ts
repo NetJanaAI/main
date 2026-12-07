@@ -1,7 +1,20 @@
 import { query } from '../../lib/database';
 import { WatchProfile, GeMCollectorPayload } from '../../lib/schemas';
 import { tier1Queue } from '../../lib/queue';
-import { v4 as uuidv4 } from 'uuid';
+import { v5 as uuidv5 } from 'uuid';
+
+// Fixed namespace so the same tender and profile always produce the same signal id.
+const TENDER_SIGNAL_NAMESPACE = '6f1c2f64-3b0e-4d9e-9a54-0d6f6b1d7a11';
+
+/**
+ * A profile matches when its keywords match AND its regions match. An empty list means "any".
+ * `text` must already be lower-cased.
+ */
+export function profileMatches(text: string, profile: Pick<WatchProfile, 'keywords' | 'regions'>): boolean {
+    const hit = (terms: string[] | undefined) =>
+        !terms || terms.length === 0 || terms.some(t => text.includes(t.toLowerCase()));
+    return hit(profile.keywords) && hit(profile.regions);
+}
 
 export class WatchProfileMatcher {
     /**
@@ -31,38 +44,15 @@ export class WatchProfileMatcher {
         ].join(' ').toLowerCase();
 
         for (const profile of profiles) {
-            let matches = false;
-
-            // Check Keywords
-            if (profile.keywords && profile.keywords.length > 0) {
-                for (const keyword of profile.keywords) {
-                    if (textToSearch.includes(keyword.toLowerCase())) {
-                        matches = true;
-                        break;
-                    }
-                }
-            }
-
-            // Check Regions (if specified and keywords matched or no keywords)
-            if ((matches || (!profile.keywords || profile.keywords.length === 0)) && profile.regions && profile.regions.length > 0) {
-                let regionMatch = false;
-                for (const region of profile.regions) {
-                    if (textToSearch.includes(region.toLowerCase())) {
-                        regionMatch = true;
-                        break;
-                    }
-                }
-                matches = matches && regionMatch;
-            }
-
-            if (matches) {
+            if (profileMatches(textToSearch, profile)) {
                 await this.dispatchToTier1(payload, profile);
             }
         }
     }
 
     private static async dispatchToTier1(payload: GeMCollectorPayload, profile: WatchProfile) {
-        const signalId = uuidv4();
+        // Deterministic: the 30-minute poll sees the same tender again and must not create a second lead.
+        const signalId = uuidv5(`${payload.bid_id}:${profile.profile_id}`, TENDER_SIGNAL_NAMESPACE);
         const rawSignal = {
             signal_id: signalId,
             source_id: 'gem_xml',
@@ -87,7 +77,7 @@ export class WatchProfileMatcher {
             is_triangulated: false,
             // Override the default org behavior by specifying the matched org
             organizationId: profile.org_id
-        });
+        }, { jobId: `tender-${signalId}` });
 
         console.log(`[WatchMatcher] Matched tender ${payload.bid_id} to profile ${profile.profile_id}. Dispatched to Tier 1.`);
     }
