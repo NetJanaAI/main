@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useId } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -35,20 +35,9 @@ interface NewsArticle {
   sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
 }
 
-interface TrendDataPoint {
-  date: string;
-  value: number;
-}
-
 interface SearchTrendsResult {
   query: string;
-  momentumScore: number;
-  velocityLabel: 'SPIKING' | 'HIGH_MOMENTUM' | 'STEADY' | 'COOLING';
-  changePercent: number;
-  timeframe: string;
-  dataPoints: TrendDataPoint[];
   relatedTopics: Array<{ title: string; type: string; mid?: string }>;
-  topSearchQueries: string[];
 }
 
 interface DossierPayload {
@@ -67,6 +56,7 @@ interface DossierPayload {
       negativeCount: number;
     };
     lastUpdated: string;
+    unavailable?: boolean;
   };
   trends: SearchTrendsResult;
   wikiSummary?: {
@@ -146,17 +136,9 @@ export const CompanyDossier: React.FC = () => {
               total: 0,
               sentimentSummary: { positiveCount: 0, neutralCount: 0, negativeCount: 0 },
               lastUpdated: new Date().toISOString(),
+              unavailable: true,
             },
-            trends: {
-              query: entity.canonicalName,
-              momentumScore: 50,
-              velocityLabel: 'STEADY',
-              changePercent: 0,
-              timeframe: 'Past 30 days',
-              dataPoints: [],
-              relatedTopics: [],
-              topSearchQueries: [],
-            },
+            trends: { query: entity.canonicalName, relatedTopics: [] },
           });
         } else {
           setDossier(dossierData);
@@ -222,31 +204,6 @@ export const CompanyDossier: React.FC = () => {
       if (selectedNewsCategory === 'ALL') return true;
       return art.category === selectedNewsCategory;
     }) || [];
-
-  const trendPoints = dossier?.trends?.dataPoints || [];
-  const trendMax = Math.max(...trendPoints.map((p) => p.value), 100);
-  const trendMin = Math.min(...trendPoints.map((p) => p.value), 0);
-
-  // SVG Trend Chart Path Builder
-  const chartWidth = 500;
-  const chartHeight = 120;
-  const trendPath =
-    trendPoints.length > 1
-      ? trendPoints
-          .map((p, idx) => {
-            const x = (idx / (trendPoints.length - 1)) * chartWidth;
-            const normalizedY =
-              chartHeight - ((p.value - trendMin) / ((trendMax - trendMin) || 1)) * (chartHeight - 20) - 10;
-            return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${normalizedY.toFixed(1)}`;
-          })
-          .join(' ')
-      : '';
-
-  const trendAreaPath = trendPath
-    ? `${trendPath} L ${chartWidth} ${chartHeight} L 0 ${chartHeight} Z`
-    : '';
-
-  const trendGradientId = useId();
 
   return (
     <div className="flex flex-col h-full overflow-y-auto bg-[#020813] text-gray-200 p-6 space-y-8">
@@ -551,82 +508,27 @@ export const CompanyDossier: React.FC = () => {
 
             {/* Right Column (7 cols): Google Trends + Live Google News Radar */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Google Search Trends & Market Momentum */}
-              <div className="rounded-xl bg-white/[0.02] border border-white/5 p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/5">
-                  <div className="flex items-center gap-2">
+              {/* Related Google topics */}
+              {dossier.trends.relatedTopics.length > 0 && (
+                <div className="rounded-xl bg-white/[0.02] border border-white/5 p-5 space-y-3">
+                  <div className="flex items-center gap-2 pb-3 border-b border-white/5">
                     <TrendingUp className="w-4 h-4 text-[#00ffca]" />
-                    <div>
-                      <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                        Google Search Trends Radar
-                      </h3>
-                      <span className="text-[10px] font-mono text-white/40">
-                        Past 30 Days &bull; Search Velocity Index
-                      </span>
-                    </div>
+                    <h3 className="text-xs font-black uppercase tracking-wider text-white">
+                      Related Google Topics
+                    </h3>
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`px-2.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider font-mono ${
-                        dossier.trends.velocityLabel === 'SPIKING'
-                          ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
-                          : dossier.trends.velocityLabel === 'HIGH_MOMENTUM'
-                          ? 'bg-[#00ffca]/10 text-[#00ffca] border border-[#00ffca]/30'
-                          : 'bg-white/5 text-white/60 border border-white/10'
-                      }`}
-                    >
-                      {dossier.trends.velocityLabel} ({dossier.trends.changePercent > 0 ? '+' : ''}
-                      {dossier.trends.changePercent}%)
-                    </span>
-                    <div className="text-right">
-                      <span className="text-[10px] font-mono text-white/30 block">Momentum Score</span>
-                      <span className="text-sm font-bold text-white font-mono">
-                        {dossier.trends.momentumScore}/100
+                  <div className="flex flex-wrap gap-1.5">
+                    {dossier.trends.relatedTopics.map((topic, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded bg-white/5 border border-white/5 text-[11px] font-mono text-white/70"
+                      >
+                        {topic.title} &bull; {topic.type}
                       </span>
-                    </div>
+                    ))}
                   </div>
                 </div>
-
-                {/* SVG Visual Sparkline */}
-                {trendPoints.length > 1 && (
-                  <div className="relative w-full h-32 bg-black/40 rounded-lg p-2 border border-white/5 overflow-hidden">
-                    <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-full overflow-visible">
-                      <defs>
-                        <linearGradient id={trendGradientId} x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#00ffca" stopOpacity="0.35" />
-                          <stop offset="100%" stopColor="#00ffca" stopOpacity="0.0" />
-                        </linearGradient>
-                      </defs>
-                      <path d={trendAreaPath} fill={`url(#${trendGradientId})`} />
-                      <path d={trendPath} fill="none" stroke="#00ffca" strokeWidth="2.5" strokeLinecap="round" />
-                    </svg>
-                    <div className="absolute bottom-2 left-3 right-3 flex justify-between text-[9px] font-mono text-white/30 pointer-events-none">
-                      <span>{trendPoints[0]?.date}</span>
-                      <span>{trendPoints[trendPoints.length - 1]?.date}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Related Trending Search Queries */}
-                {dossier.trends.topSearchQueries && dossier.trends.topSearchQueries.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-white/40 block">
-                      Top Co-Trending Google Searches:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {dossier.trends.topSearchQueries.map((q, idx) => (
-                        <span
-                          key={idx}
-                          className="px-2.5 py-1 rounded bg-white/5 border border-white/5 text-[11px] font-mono text-white/70 hover:border-[#00ffca]/30 transition-all cursor-default"
-                        >
-                          &bull; {q}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
 
               {/* Live Google News Radar */}
               <div className="rounded-xl bg-white/[0.02] border border-white/5 p-5 space-y-4">
@@ -715,7 +617,9 @@ export const CompanyDossier: React.FC = () => {
                     ))
                   ) : (
                     <div className="py-8 text-center text-xs font-mono text-white/30">
-                      No news articles found in &quot;{selectedNewsCategory}&quot; category.
+                      {dossier.news.unavailable
+                        ? 'News could not be fetched. Try again later.'
+                        : <>No news articles found in &quot;{selectedNewsCategory}&quot; category.</>}
                     </div>
                   )}
                 </div>
@@ -769,7 +673,7 @@ export const CompanyDossier: React.FC = () => {
             </h3>
             <p className="text-xs text-white/40 leading-relaxed font-mono">
               Search any company by Name, CIN (21-character MCA code), or PAN to compile a collaged dossier
-              uniting statutory corporate records, real-time Google News radar, Google Search Trends momentum,
+              uniting statutory corporate records, Google News headlines, related Google topics,
               and interactive Mermaid organograms below.
             </p>
           </div>

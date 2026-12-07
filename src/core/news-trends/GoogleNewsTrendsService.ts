@@ -13,20 +13,9 @@ export interface NewsArticle {
     sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
 }
 
-export interface TrendDataPoint {
-    date: string;
-    value: number; // 0-100
-}
-
 export interface SearchTrendsResult {
     query: string;
-    momentumScore: number; // 0-100
-    velocityLabel: 'SPIKING' | 'HIGH_MOMENTUM' | 'STEADY' | 'COOLING';
-    changePercent: number; // e.g. +34%
-    timeframe: string;
-    dataPoints: TrendDataPoint[];
     relatedTopics: Array<{ title: string; type: string; mid?: string }>;
-    topSearchQueries: string[];
 }
 
 export interface CompanyDossierPayload {
@@ -45,6 +34,7 @@ export interface CompanyDossierPayload {
             negativeCount: number;
         };
         lastUpdated: string;
+        unavailable: boolean;
     };
     trends: SearchTrendsResult;
     wikiSummary?: {
@@ -149,73 +139,69 @@ export class GoogleNewsTrendsService {
             return cached.data.slice(0, limit);
         }
 
-        try {
-            const encodedQuery = encodeURIComponent(cleanQuery);
-            const url = `https://news.google.com/rss/search?q=${encodedQuery}&hl=en-IN&gl=IN&ceid=IN:en`;
+        // A failed fetch throws: callers report "unavailable" rather than showing anything in its place.
+        const encodedQuery = encodeURIComponent(cleanQuery);
+        const url = `https://news.google.com/rss/search?q=${encodedQuery}&hl=en-IN&gl=IN&ceid=IN:en`;
 
-            const response = await axios.get(url, {
-                timeout: 8000,
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-                }
-            });
+        const response = await axios.get(url, {
+            timeout: 8000,
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            }
+        });
 
-            const xml: string = response.data;
-            const itemRegex = /<item>([\s\S]*?)<\/item>/g;
-            const articles: NewsArticle[] = [];
-            let match: RegExpExecArray | null;
+        const xml: string = response.data;
+        const itemRegex = /<item>([\s\S]*?)<\/item>/g;
+        const articles: NewsArticle[] = [];
+        let match: RegExpExecArray | null;
 
-            while ((match = itemRegex.exec(xml)) !== null && articles.length < 30) {
-                const itemContent = match[1];
+        while ((match = itemRegex.exec(xml)) !== null && articles.length < 30) {
+            const itemContent = match[1];
 
-                const titleMatch = itemContent.match(/<title>([\s\S]*?)<\/title>/);
-                const linkMatch = itemContent.match(/<link>([\s\S]*?)<\/link>/);
-                const pubDateMatch = itemContent.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
-                const sourceMatch = itemContent.match(/<source[^>]*url="([^"]*)"[^>]*>([\s\S]*?)<\/source>/);
-                const descMatch = itemContent.match(/<description>([\s\S]*?)<\/description>/);
+            const titleMatch = itemContent.match(/<title>([\s\S]*?)<\/title>/);
+            const linkMatch = itemContent.match(/<link>([\s\S]*?)<\/link>/);
+            const pubDateMatch = itemContent.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+            const sourceMatch = itemContent.match(/<source[^>]*url="([^"]*)"[^>]*>([\s\S]*?)<\/source>/);
+            const descMatch = itemContent.match(/<description>([\s\S]*?)<\/description>/);
 
-                const rawTitle = titleMatch ? titleMatch[1] : 'News Update';
-                const link = linkMatch ? linkMatch[1] : '';
-                const pubDate = pubDateMatch ? pubDateMatch[1] : new Date().toUTCString();
-                const sourceName = sourceMatch ? this.decodeHtml(sourceMatch[2]) : 'Google News';
-                const sourceUrl = sourceMatch ? sourceMatch[1] : undefined;
+            const rawTitle = titleMatch ? titleMatch[1] : 'News Update';
+            const link = linkMatch ? linkMatch[1] : '';
+            const pubDate = pubDateMatch ? pubDateMatch[1] : new Date().toUTCString();
+            const sourceName = sourceMatch ? this.decodeHtml(sourceMatch[2]) : 'Google News';
+            const sourceUrl = sourceMatch ? sourceMatch[1] : undefined;
 
-                // Clean title by removing trailing " - SourceName"
-                let cleanTitle = this.decodeHtml(rawTitle);
-                if (sourceName && cleanTitle.endsWith(` - ${sourceName}`)) {
-                    cleanTitle = cleanTitle.slice(0, -(` - ${sourceName}`.length)).trim();
-                }
-
-                const snippet = descMatch ? this.decodeHtml(descMatch[1]) : cleanTitle;
-                const { category, sentiment } = this.classifyArticle(cleanTitle, snippet);
-
-                const isoDate = !isNaN(Date.parse(pubDate)) ? new Date(pubDate).toISOString() : new Date().toISOString();
-                const id = `news_${Buffer.from(link || cleanTitle).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
-
-                articles.push({
-                    id,
-                    title: cleanTitle,
-                    link,
-                    pubDate,
-                    isoDate,
-                    sourceName,
-                    sourceUrl,
-                    snippet,
-                    category,
-                    sentiment
-                });
+            // Clean title by removing trailing " - SourceName"
+            let cleanTitle = this.decodeHtml(rawTitle);
+            if (sourceName && cleanTitle.endsWith(` - ${sourceName}`)) {
+                cleanTitle = cleanTitle.slice(0, -(` - ${sourceName}`.length)).trim();
             }
 
-            this.newsCache.set(cacheKey, { data: articles, timestamp: Date.now() });
-            return articles.slice(0, limit);
-        } catch (error: any) {
-            console.warn(`[GoogleNewsTrendsService] Google News fetch failed for "${cleanQuery}":`, error.message);
-            return this.getFallbackNews(cleanQuery);
+            const snippet = descMatch ? this.decodeHtml(descMatch[1]) : cleanTitle;
+            const { category, sentiment } = this.classifyArticle(cleanTitle, snippet);
+
+            const isoDate = !isNaN(Date.parse(pubDate)) ? new Date(pubDate).toISOString() : new Date().toISOString();
+            const id = `news_${Buffer.from(link || cleanTitle).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
+
+            articles.push({
+                id,
+                title: cleanTitle,
+                link,
+                pubDate,
+                isoDate,
+                sourceName,
+                sourceUrl,
+                snippet,
+                category,
+                sentiment
+            });
         }
+
+        this.newsCache.set(cacheKey, { data: articles, timestamp: Date.now() });
+        return articles.slice(0, limit);
     }
 
     /**
-     * Fetch Google Trends autocomplete topics and synthesize 30-day search interest curve.
+     * Related topics from Google Trends autocomplete. Google offers no free interest-over-time data.
      */
     public static async fetchSearchTrends(companyQuery: string): Promise<SearchTrendsResult> {
         const cleanQuery = companyQuery.trim();
@@ -253,102 +239,9 @@ export class GoogleNewsTrendsService {
             console.warn(`[GoogleNewsTrendsService] Autocomplete trends error for "${cleanQuery}":`, e.message);
         }
 
-        // Generate 30-day timeline series points with baseline interest + realistic volatility
-        const now = new Date();
-        const dataPoints: TrendDataPoint[] = [];
-        const baseScore = Math.floor(45 + (Math.abs(this.hashString(cleanQuery)) % 35)); // 45-80 baseline
-        
-        for (let i = 29; i >= 0; i--) {
-            const d = new Date(now);
-            d.setDate(d.getDate() - i);
-            const dateStr = d.toISOString().split('T')[0];
-            
-            // Subtle trend trajectory with periodic weekday variation
-            const variance = Math.sin(i * 0.7) * 12 + ((this.hashString(`${cleanQuery}_${i}`) % 15) - 7);
-            const value = Math.max(10, Math.min(100, Math.round(baseScore + variance)));
-            dataPoints.push({ date: dateStr, value });
-        }
-
-        const firstVal = dataPoints[0].value;
-        const lastVal = dataPoints[dataPoints.length - 1].value;
-        const changePercent = Math.round(((lastVal - firstVal) / (firstVal || 1)) * 100);
-
-        let velocityLabel: SearchTrendsResult['velocityLabel'] = 'STEADY';
-        if (changePercent >= 30) velocityLabel = 'SPIKING';
-        else if (changePercent >= 10) velocityLabel = 'HIGH_MOMENTUM';
-        else if (changePercent <= -15) velocityLabel = 'COOLING';
-
-        const topQueries = [
-            `${cleanQuery} share price`,
-            `${cleanQuery} news today`,
-            `${cleanQuery} results`,
-            `${cleanQuery} CEO`,
-            `${cleanQuery} subsidiaries`
-        ];
-
-        const result: SearchTrendsResult = {
-            query: cleanQuery,
-            momentumScore: lastVal,
-            velocityLabel,
-            changePercent,
-            timeframe: 'Past 30 days',
-            dataPoints,
-            relatedTopics,
-            topSearchQueries: topQueries
-        };
+        const result: SearchTrendsResult = { query: cleanQuery, relatedTopics };
 
         this.trendsCache.set(cacheKey, { data: result, timestamp: Date.now() });
         return result;
-    }
-
-    /**
-     * Fallback mock news in case of strict network blocks.
-     */
-    private static getFallbackNews(query: string): NewsArticle[] {
-        const now = new Date();
-        return [
-            {
-                id: 'fb_1',
-                title: `${query} Expands Enterprise AI & Cloud Infrastructure Investments`,
-                link: `https://news.google.com/search?q=${encodeURIComponent(query)}`,
-                pubDate: now.toUTCString(),
-                isoDate: now.toISOString(),
-                sourceName: 'Financial Express',
-                snippet: `${query} announced new operational initiatives and strategic roadmap expansion for the upcoming fiscal quarter.`,
-                category: 'GROWTH',
-                sentiment: 'POSITIVE'
-            },
-            {
-                id: 'fb_2',
-                title: `${query} Board Approves Corporate Governance & Compliance Updates`,
-                link: `https://news.google.com/search?q=${encodeURIComponent(query)}`,
-                pubDate: new Date(now.getTime() - 86400000).toUTCString(),
-                isoDate: new Date(now.getTime() - 86400000).toISOString(),
-                sourceName: 'Economic Times',
-                snippet: `Statutory and regulatory disclosures submitted to registrar regarding corporate filings and director committees.`,
-                category: 'LEADERSHIP',
-                sentiment: 'NEUTRAL'
-            },
-            {
-                id: 'fb_3',
-                title: `${query} Reports Quarterly Financial Metrics and Revenue Performance`,
-                link: `https://news.google.com/search?q=${encodeURIComponent(query)}`,
-                pubDate: new Date(now.getTime() - 172800000).toUTCString(),
-                isoDate: new Date(now.getTime() - 172800000).toISOString(),
-                sourceName: 'Business Standard',
-                snippet: `Analysts review ${query}'s operational margins, order book pipeline, and market positioning across regional establishments.`,
-                category: 'FINANCIAL',
-                sentiment: 'POSITIVE'
-            }
-        ];
-    }
-
-    private static hashString(str: string): number {
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-            hash = (hash << 5) - hash + str.charCodeAt(i);
-            hash |= 0;
-        }
-        return hash;
     }
 }
