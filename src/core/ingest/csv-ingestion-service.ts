@@ -174,7 +174,7 @@ export class CsvIngestionService {
 
             try {
                 if (options.type === 'company') {
-                    const res = await this.ingestCompanyRecord(mappedRow);
+                    const res = await this.ingestCompanyRecord({ ...mappedRow, companyPhone: mappedRow.phone }, orgId);
                     if (res.isNew) createdCount++;
                     else updatedCount++;
                     successCount++;
@@ -227,7 +227,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
                     }
                 } else {
                     // Unified mode: Company + Employee in same row
-                    const compRes = await this.ingestCompanyRecord(mappedRow);
+                    const compRes = await this.ingestCompanyRecord(mappedRow, orgId);
                     if (compRes.isNew) createdCount++;
                     else updatedCount++;
 
@@ -273,72 +273,55 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
     }
 
     /**
-     * Upsert a company into canonical_entity_cache & org_registry.
+     * Upsert a company into the importing workspace's graph. The shared company directory is only read,
+     * to link the upload to a known entity: one workspace's file must never change what others see.
      */
-    private static async ingestCompanyRecord(row: Record<string, string>): Promise<{ entityId: string; isNew: boolean }> {
+    private static async ingestCompanyRecord(row: Record<string, string>, orgId: string): Promise<{ entityId: string; nodeId: string; isNew: boolean }> {
         const canonicalName = row.canonicalName || row.name || row.company;
         if (!canonicalName) {
             throw new Error('Missing company name in record');
         }
+        if (!UUID_PATTERN.test(orgId)) {
+            throw new Error('No workspace to own this record');
+        }
 
         const cin = row.cin ? row.cin.toUpperCase().replace(/\s+/g, '') : null;
-        const pan = row.pan ? row.pan.toUpperCase().replace(/\s+/g, '') : null;
-        const state = row.registeredState || row.state || 'UNKNOWN';
-        const sector = row.sector || row.nicDescription || null;
-        const address = row.registeredAddress || null;
-        const authCap = parseFloat(row.authorizedCapital || '0') || null;
-        const paidCap = parseFloat(row.paidUpCapital || '0') || null;
-
+        const known = await query(
+            'SELECT entity_id FROM canonical_entity_cache WHERE cin = $1 OR UPPER(canonical_name) = UPPER($2) ORDER BY (cin = $1) DESC NULLS LAST LIMIT 1',
+            [cin, canonicalName]
+        );
         // Deterministic entity ID: CIN if valid, otherwise clean name sha256 hash
         const cleanName = canonicalName.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        const entityId = cin || `COMP_${crypto.createHash('sha256').update(cleanName).digest('hex').slice(0, 16)}`;
+        const entityId: string = known.rows[0]?.entity_id || cin || `COMP_${crypto.createHash('sha256').update(cleanName).digest('hex').slice(0, 16)}`;
 
-        // Check if existing
-        const existing = await query(
-            'SELECT entity_id FROM canonical_entity_cache WHERE entity_id = $1 OR (cin IS NOT NULL AND cin = $2) LIMIT 1',
-            [entityId, cin]
+        // Empty cells are left out, so a later file cannot blank what an earlier one filled.
+        const data = {
+            entityId,
+            cin: cin || undefined,
+            pan: row.pan ? row.pan.toUpperCase().replace(/\s+/g, '') : undefined,
+            registeredState: row.registeredState || row.state || undefined,
+            sector: row.sector || row.nicDescription || undefined,
+            registeredAddress: row.registeredAddress || undefined,
+            authorizedCapital: parseFloat(row.authorizedCapital || '0') || undefined,
+            paidUpCapital: parseFloat(row.paidUpCapital || '0') || undefined,
+            website: row.website || undefined,
+            phone: row.companyPhone || undefined,
+        };
+
+        const res = await queryWithOrg(
+            `INSERT INTO graph_nodes (type, label, data, organization_id)
+             VALUES ('ORG', $1, $2, $3::uuid)
+             ON CONFLICT (type, label, organization_id) DO UPDATE SET data = COALESCE(graph_nodes.data, '{}'::jsonb) || EXCLUDED.data
+             RETURNING id, (xmax = 0) AS inserted`,
+            [canonicalName, JSON.stringify(data), orgId],
+            orgId
         );
 
-        const isNew = existing.rows.length === 0;
-
-        await query(
-            `INSERT INTO canonical_entity_cache (
-                entity_id, canonical_name, cin, pan, registered_state, nic_description,
-                registered_address, authorized_capital, paid_up_capital, resolution_method,
-                company_status, enrichment_status, updated_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CSV_INGEST', 'ACTIVE', 'COMPLETED', NOW())
-            ON CONFLICT (entity_id) DO UPDATE SET
-                canonical_name = COALESCE(canonical_entity_cache.canonical_name, EXCLUDED.canonical_name),
-                cin = COALESCE(canonical_entity_cache.cin, EXCLUDED.cin),
-                pan = COALESCE(canonical_entity_cache.pan, EXCLUDED.pan),
-                registered_state = COALESCE(EXCLUDED.registered_state, canonical_entity_cache.registered_state),
-                nic_description = COALESCE(EXCLUDED.nic_description, canonical_entity_cache.nic_description),
-                registered_address = COALESCE(EXCLUDED.registered_address, canonical_entity_cache.registered_address),
-                authorized_capital = COALESCE(EXCLUDED.authorized_capital, canonical_entity_cache.authorized_capital),
-                paid_up_capital = COALESCE(EXCLUDED.paid_up_capital, canonical_entity_cache.paid_up_capital),
-                updated_at = NOW()`,
-            [entityId, canonicalName, cin, pan, state, sector, address, authCap, paidCap]
-        );
-
-        // Also sync into org_registry for fast lookup
-        await query(
-            `INSERT INTO org_registry (
-                org_id, canonical_name, geo_state, cin, pan, resolution_method, verity_tier, first_seen, last_signal_at
-            ) VALUES ($1, $2, $3, $4, $5, 'CSV_INGEST', 'TIER_1', NOW(), NOW())
-            ON CONFLICT (org_id) DO UPDATE SET
-                canonical_name = EXCLUDED.canonical_name,
-                geo_state = EXCLUDED.geo_state,
-                cin = COALESCE(org_registry.cin, EXCLUDED.cin),
-                pan = COALESCE(org_registry.pan, EXCLUDED.pan),
-                last_signal_at = NOW()`,
-            [entityId, canonicalName, state, cin, pan]
-        );
-
-        return { entityId, isNew };
+        return { entityId, nodeId: res.rows[0].id, isNew: res.rows[0].inserted };
     }
 
     /**
-     * Upsert an employee contact and link to employer entity.
+     * Upsert an employee contact and link it to the employer, inside the importing workspace.
      */
     private static async ingestEmployeeRecord(row: Record<string, string>, orgId: string): Promise<{ contactId: string; createdCompany: boolean }> {
         const name = row.name;
@@ -354,37 +337,8 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         const department = row.department || undefined;
         const linkedinUrl = row.linkedinUrl || undefined;
 
-        // Find or create employer entity
-        let entityId: string | null = null;
-        let createdCompany = false;
-
-        if (cin) {
-            const cinRes = await query('SELECT entity_id FROM canonical_entity_cache WHERE cin = $1 LIMIT 1', [cin]);
-            if (cinRes.rows.length > 0) {
-                entityId = cinRes.rows[0].entity_id;
-            }
-        }
-
-        if (!entityId && companyName) {
-            const nameRes = await query(
-                'SELECT entity_id FROM canonical_entity_cache WHERE UPPER(canonical_name) = UPPER($1) LIMIT 1',
-                [companyName]
-            );
-            if (nameRes.rows.length > 0) {
-                entityId = nameRes.rows[0].entity_id;
-            } else {
-                // Auto-create company stub so the employee has an employer anchor
-                const stubRes = await this.ingestCompanyRecord({
-                    canonicalName: companyName,
-                    cin: cin || '',
-                    registeredState: 'IN'
-                });
-                entityId = stubRes.entityId;
-                createdCompany = true;
-            }
-        }
-
-        const contactId = `EMP_${crypto.createHash('sha256').update(`${entityId || 'NA'}_${email || name}_${designation}`).digest('hex').slice(0, 16)}`;
+        const employer = await this.ingestCompanyRecord({ canonicalName: companyName, cin: cin || '' }, orgId);
+        const contactId = `EMP_${crypto.createHash('sha256').update(`${employer.entityId}_${email || name}_${designation}`).digest('hex').slice(0, 16)}`;
 
         const contact: EmployeeContact = {
             id: contactId,
@@ -400,73 +354,24 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             createdAt: new Date().toISOString()
         };
 
-        if (entityId) {
-            // Append or update in canonical_entity_cache.employees JSONB array
-            await query(
-                `UPDATE canonical_entity_cache
-                 SET employees = (
-                     SELECT jsonb_agg(DISTINCT elem)
-                     FROM (
-                         SELECT elem FROM jsonb_array_elements(COALESCE(employees, '[]'::jsonb)) elem
-                         WHERE elem->>'email' IS DISTINCT FROM $2 AND elem->>'id' IS DISTINCT FROM $3
-                         UNION ALL
-                         SELECT $1::jsonb
-                     ) s
-                 ),
-                 updated_at = NOW()
-                 WHERE entity_id = $4`,
-                [JSON.stringify(contact), email || '__NO_EMAIL__', contactId, entityId]
-            );
+        const nodeRes = await queryWithOrg(
+            `INSERT INTO graph_nodes (type, label, data, organization_id)
+             VALUES ('EMPLOYEE', $1, $2, $3::uuid)
+             ON CONFLICT (type, label, organization_id) DO UPDATE SET data = EXCLUDED.data
+             RETURNING id`,
+            [name, JSON.stringify(contact), orgId],
+            orgId
+        );
 
-            // Also persist as knowledge graph node & edge for organogram visualizer, inside the importing tenant
-            try {
-                if (!UUID_PATTERN.test(orgId)) throw new Error('no tenant to own the graph entries');
+        await queryWithOrg(
+            `INSERT INTO graph_edges (from_id, to_id, type, data, organization_id)
+             VALUES ($1, $2, 'EMPLOYED_AT', $3, $4::uuid)
+             ON CONFLICT (from_id, to_id, type, organization_id) DO UPDATE SET data = EXCLUDED.data`,
+            [nodeRes.rows[0].id, employer.nodeId, JSON.stringify({ designation, department }), orgId],
+            orgId
+        );
 
-                const nodeRes = await queryWithOrg(
-                    `INSERT INTO graph_nodes (type, label, data, organization_id)
-                     VALUES ('EMPLOYEE', $1, $2, $3::uuid)
-                     ON CONFLICT (type, label, organization_id) DO UPDATE SET data = EXCLUDED.data
-                     RETURNING id`,
-                    [name, JSON.stringify(contact), orgId],
-                    orgId
-                );
-
-                const compNodeRes = await queryWithOrg(
-                    `INSERT INTO graph_nodes (type, label, data, organization_id)
-                     VALUES ('ORG', $1, $2, $3::uuid)
-                     ON CONFLICT (type, label, organization_id) DO NOTHING
-                     RETURNING id`,
-                    [companyName, JSON.stringify({ entityId, cin }), orgId],
-                    orgId
-                );
-
-                const employeeNodeId = nodeRes.rows[0]?.id;
-                let orgNodeId = compNodeRes.rows[0]?.id;
-
-                if (!orgNodeId) {
-                    const existingNode = await queryWithOrg(
-                        `SELECT id FROM graph_nodes WHERE type = 'ORG' AND label = $1 AND organization_id = $2::uuid LIMIT 1`,
-                        [companyName, orgId],
-                        orgId
-                    );
-                    orgNodeId = existingNode.rows[0]?.id;
-                }
-
-                if (employeeNodeId && orgNodeId) {
-                    await queryWithOrg(
-                        `INSERT INTO graph_edges (from_id, to_id, type, data, organization_id)
-                         VALUES ($1, $2, 'EMPLOYED_AT', $3, $4::uuid)
-                         ON CONFLICT (from_id, to_id, type, organization_id) DO UPDATE SET data = EXCLUDED.data`,
-                        [employeeNodeId, orgNodeId, JSON.stringify({ designation, department }), orgId],
-                        orgId
-                    );
-                }
-            } catch (graphErr: any) {
-                console.warn('[CsvIngestion] Graph node link skipped:', graphErr.message);
-            }
-        }
-
-        return { contactId, createdCompany };
+        return { contactId, createdCompany: employer.isNew };
     }
 
     /**
