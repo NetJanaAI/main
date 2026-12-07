@@ -45,6 +45,6 @@ To update: `git pull`, then run the `up -d --build` line again.
 
 ## Not verified yet
 
-- The Playwright and Go images building on aarch64 (both base images publish arm64 builds, but no build has been run here).
+- An actual build on aarch64. All six base images (Playwright, LiteLLM, Caddy, Redis, Go, Alpine) publish arm64 manifests (checked 2026-12-07), but nothing has been built on an ARM host yet.
 - Memory use of the scraper under real load.
 - Whether `pwuser` can write to the named volume on first start.
