@@ -118,7 +118,7 @@ export async function searchContacts(query: Query, orgId: string, filter: Group 
     const rows = await query(
         `${GROUPS_CTE}
          SELECT e.id::text AS id, e.full_name, e.email, e.phone, e.linkedin_url, e.department, e.seniority,
-                e.normalized_location AS location, c.company_name AS company, c.industry, g.group_name AS "group",
+                e.normalized_location AS location, c.company_name AS company, c.domain, c.industry, g.group_name AS "group",
                 e.review_status, e.email_status, e.correctness_score::float AS score, e.source_system AS source,
                 e.segment_tags AS tags, e.custom_attributes AS custom
          ${FROM}

@@ -27,6 +27,9 @@ const HEADERS = new Map<string, string>(Object.entries({
     tags: 'tags', segment: 'tags',
 }));
 
+// Job titles arrive under several headers; keep them under one custom field so a search finds them all.
+const CUSTOM_ALIASES = new Map([['title', 'job_title'], ['designation', 'job_title'], ['position', 'job_title']]);
+
 export interface Contact {
     full_name: string;
     email: string | null;
@@ -74,7 +77,10 @@ export function parseRow(raw: Record<string, string>): RowResult {
         if (!key || !value || isSensitiveColumn(header)) continue;
         const field = HEADERS.get(key);
         if (field) known[field] ??= value.slice(0, MAX_VALUE_LENGTH);
-        else if (Object.keys(custom).length < MAX_CUSTOM_KEYS) custom[key] = value.slice(0, MAX_VALUE_LENGTH);
+        else if (Object.keys(custom).length < MAX_CUSTOM_KEYS) {
+            const name = CUSTOM_ALIASES.get(key) ?? key;
+            if (!Object.prototype.hasOwnProperty.call(custom, name)) custom[name] = value.slice(0, MAX_VALUE_LENGTH);
+        }
     }
 
     const name = known.full_name || [known.first_name, known.last_name].filter(Boolean).join(' ');

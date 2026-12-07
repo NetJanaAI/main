@@ -10,6 +10,7 @@ import { importContacts, Query } from '../core/master/importer';
 import { arrangeContacts, FilterError, Group, listFields, searchContacts, compileFilter } from '../core/master/filters';
 import { MAX_ROWS } from '../core/master/rows';
 import { listCompanies, setParent } from '../core/master/groups';
+import { MAX_PUSH, PushError, pushContacts } from '../core/master/cmfContactPush';
 
 const router = Router();
 router.use(requireTenant);
@@ -92,6 +93,22 @@ router.post('/export', async (req: TenantRequest, res) => {
         return res.send(lines.join('\r\n'));
     } catch (error) {
         return handle(res, 'Export', error);
+    }
+});
+
+// Contacts still waiting for a human look stay here unless they are asked for.
+router.post('/push', async (req: TenantRequest, res) => {
+    try {
+        const { filter, includeNeedsReview } = FilterBody.extend({ includeNeedsReview: z.boolean().optional() }).parse(req.body);
+        const orgId = req.organizationId!;
+        const { total, rows } = await inTenant(orgId, (q) => searchContacts(q, orgId, filter as Group | undefined, 0, MAX_ROWS));
+        const chosen = includeNeedsReview ? rows : rows.filter((r) => r.review_status === 'auto_approved');
+        if (!chosen.length) return res.status(400).json({ error: 'No approved contacts match.' });
+        if (chosen.length > MAX_PUSH) return res.status(400).json({ error: `Narrow the list: at most ${MAX_PUSH} contacts can be sent at once.` });
+        return res.json({ matched: total, ...(await pushContacts(orgId, chosen)) });
+    } catch (error) {
+        if (error instanceof PushError) return res.status(502).json({ error: error.message });
+        return handle(res, 'Sending to CraftMyFunnel', error);
     }
 });
 
