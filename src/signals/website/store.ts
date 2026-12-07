@@ -1,4 +1,4 @@
-import { queryWithOrg, withOrgTransaction } from '../../lib/database';
+import { queryWithOrg, withOrgTransaction, withSystemTransaction } from '../../lib/database';
 import type { Observation, SignalKey } from './catalog';
 
 export const OBSERVATION_TTL_DAYS = 30;
@@ -54,6 +54,23 @@ export async function saveObservations(organizationId: string, domain: string, o
         ],
         organizationId
     );
+}
+
+/**
+ * Deletes expired observations that a newer visit has replaced. The newest ones stay even when
+ * expired: the daily refresh finds the companies to revisit from these rows.
+ */
+export async function purgeExpiredObservations(): Promise<void> {
+    await withSystemTransaction(async (client) => {
+        await client.query(
+            `DELETE FROM signal_observation o
+             WHERE o.expires_at < NOW() AND EXISTS (
+                 SELECT 1 FROM signal_observation n
+                 WHERE n.organization_id = o.organization_id AND n.company_domain = o.company_domain
+                   AND n.observed_at > o.observed_at
+             )`
+        );
+    });
 }
 
 /** How many companies currently have each signal observed (present or not), for the catalog. */

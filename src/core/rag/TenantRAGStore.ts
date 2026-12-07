@@ -5,6 +5,7 @@ import { AuditTrail } from "../compliance/AuditTrail";
 import { ComplianceMatrix, ComplianceRegion } from "../compliance/ComplianceMatrix";
 import { query, pool } from "../../lib/database";
 import { ChunkingPipeline } from "./ChunkingPipeline";
+import { setBounded } from '../../lib/boundedMap';
 
 // ---------------------------------------------------------------------------
 // In-memory vector store fallback with TurboQuant compression
@@ -40,6 +41,10 @@ export class TurboQuant {
     }
 }
 
+// This fallback lives in the process, so both its size limits matter.
+const MAX_MEMORY_STORES = 1000;
+const MAX_DOCS_PER_STORE = 500;
+
 class MemoryVectorStore {
     private docs: StoredDoc[] = [];
     private embeddings: any;
@@ -66,6 +71,7 @@ class MemoryVectorStore {
                 this.docs.push({ doc: docs[i], vector: vectors[i] });
             }
         }
+        if (this.docs.length > MAX_DOCS_PER_STORE) this.docs.splice(0, this.docs.length - MAX_DOCS_PER_STORE);
     }
 
     async similaritySearch(query: string, k: number = 4): Promise<Document[]> {
@@ -266,8 +272,9 @@ export class TenantRAGStore {
                 [new Document({ pageContent: text, metadata: { ...metadata, ns, docType, entityId: resolvedEntityId, sourceId: resolvedSourceId } })],
                 ragEmbeddings
             );
-            globalJobStores.set(ns, store);
+            setBounded(globalJobStores, ns, store, MAX_MEMORY_STORES);
         } else {
+            setBounded(globalJobStores, ns, store, MAX_MEMORY_STORES); // written again: now the newest
             await store.addDocuments([
                 new Document({ pageContent: text, metadata: { ...metadata, ns, docType, entityId: resolvedEntityId, sourceId: resolvedSourceId } })
             ]);

@@ -110,6 +110,12 @@ export async function bootstrapSchedules() {
             await refreshAllTenants();
         }, { timezone: 'Asia/Kolkata' });
 
+        // Remove website observations that newer ones have replaced (daily, 04:30 IST)
+        cron.schedule('30 4 * * *', () => runOnce('observation-purge', 60, async () => {
+            const { purgeExpiredObservations } = await import('../signals/website/store');
+            await purgeExpiredObservations();
+        }), { timezone: 'Asia/Kolkata' });
+
         // Schedule Signal Drought Monitor (Every hour)
         cron.schedule('0 * * * *', () => runOnce('signal-drought', 60, async () => {
             console.log('[Scheduler] Triggering Signal Drought Monitor...');

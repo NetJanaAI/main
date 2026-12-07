@@ -1,6 +1,7 @@
 import http from 'http';
 import https from 'https';
 import { resolvePublicAddress, type Resolver } from '../../middleware/urlValidator';
+import { setBounded } from '../../lib/boundedMap';
 
 /** Why a fetch was refused; the collector records this instead of failing the whole run. */
 export class FetchRefusedError extends Error {}
@@ -89,7 +90,7 @@ async function waitForHost(host: string, gapMs: number): Promise<void> {
     if (gapMs <= 0) return;
     const now = Date.now();
     const slot = Math.max(now, nextSlot.get(host) ?? 0);
-    nextSlot.set(host, slot + gapMs);
+    setBounded(nextSlot, host, slot + gapMs, 1000);
     if (slot > now) await new Promise((r) => setTimeout(r, slot - now));
 }
 
