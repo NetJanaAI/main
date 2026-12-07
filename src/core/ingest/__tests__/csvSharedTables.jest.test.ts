@@ -7,6 +7,12 @@ let pg: PGlite;
 jest.mock('../../../lib/database', () => ({
     query: (sql: string, params: any[]) => pg.query(sql, params),
     queryWithOrg: (sql: string, params: any[]) => pg.query(sql, params),
+    withOrgTransaction: (_org: string, fn: any) => pg.transaction(fn),
+}));
+
+const indexed: any[] = [];
+jest.mock('../../rag/TenantRAGStore', () => ({
+    TenantRAGStore: class { async upsertBatch(docs: any[]) { indexed.push(...docs); } },
 }));
 
 import { CsvIngestionService } from '../csv-ingestion-service';
@@ -75,5 +81,53 @@ describe('one graph node per company', () => {
         const tenant = '33333333-3333-3333-3333-333333333333';
         await CsvIngestionService.ingestCsv('canonicalName\n"टाटा"\n"रिलायंस"', { type: 'company', orgId: tenant });
         expect(await orgLabels(tenant)).toHaveLength(2);
+    });
+});
+
+describe('re-uploads, failed rows and search records', () => {
+    const upload = (tenant: string, type: 'company' | 'employee', csv: string, indexVector = false) =>
+        CsvIngestionService.ingestCsv(csv, { type, orgId: tenant, indexVector });
+    const nodes = async (tenant: string, type: string) =>
+        (await pg.query<any>('SELECT label, data FROM graph_nodes WHERE type = $1 AND organization_id = $2::uuid', [type, tenant])).rows;
+
+    it('keeps saved employee details that a later file leaves out', async () => {
+        const tenant = '44444444-4444-4444-4444-444444444444';
+        await upload(tenant, 'employee', 'name,companyName,email,phone,designation\nAsha,Acme Steel,asha@acme.example,123,CTO');
+        await upload(tenant, 'employee', 'name,department\nAsha,Tech');
+        expect((await nodes(tenant, 'EMPLOYEE'))[0].data).toMatchObject({ email: 'asha@acme.example', phone: '123', designation: 'CTO', companyName: 'Acme Steel', department: 'Tech' });
+    });
+
+    it.each([
+        ['email', 'name,companyName,email\nAsha,Acme Steel,other@acme.example'],
+        ['company', 'name,companyName\nAsha,New Co'],
+    ])('does not carry details over to a namesake with a different %s', async (kind, second) => {
+        const tenant = kind === 'email' ? '55555555-5555-5555-5555-555555555555' : '66666666-6666-6666-6666-666666666666';
+        await upload(tenant, 'employee', 'name,companyName,email,phone\nAsha,Acme Steel,asha@acme.example,123');
+        await upload(tenant, 'employee', second);
+        expect((await nodes(tenant, 'EMPLOYEE'))[0].data.phone).toBeUndefined();
+    });
+
+    it('saves nothing for an employee row whose employer link fails', async () => {
+        const tenant = '77777777-7777-7777-7777-777777777777';
+        await pg.exec("ALTER TABLE graph_edges ADD CONSTRAINT no_boom CHECK (data->>'designation' <> 'BOOM') NOT VALID");
+        const report = await upload(tenant, 'employee', 'name,companyName,designation\nAsha,Acme Steel,BOOM');
+        expect(report.errorCount).toBe(1);
+        expect([...(await nodes(tenant, 'ORG')), ...(await nodes(tenant, 'EMPLOYEE'))]).toEqual([]);
+    });
+
+    it('stores a capital of zero over an earlier amount', async () => {
+        const tenant = '88888888-8888-8888-8888-888888888888';
+        await upload(tenant, 'company', 'canonicalName,authorizedCapital,paidUpCapital\nZero Co,500,500');
+        await upload(tenant, 'company', 'canonicalName,authorizedCapital,paidUpCapital\nZero Co,0,');
+        expect((await nodes(tenant, 'ORG'))[0].data).toMatchObject({ authorizedCapital: 0, paidUpCapital: 500 });
+    });
+
+    it('names the company in search records for rows that use the fallback columns', async () => {
+        const tenant = '99999999-9999-9999-9999-999999999999';
+        indexed.length = 0;
+        await upload(tenant, 'company', 'company\nFallback Co', true);
+        await upload(tenant, 'employee', 'name,company\nAsha,Fallback Co', true);
+        expect(indexed.map((d) => d.metadata.company_name)).toEqual(['Fallback Co', 'Fallback Co']);
+        expect(indexed.map((d) => d.content).join()).not.toMatch(/undefined|N\/A \(CIN/);
     });
 });
