@@ -113,6 +113,7 @@ import dlqRoutes from './routes/dlq';
 import entitiesRoutes from './routes/entities';
 import csvIngestRoutes from './routes/csv-ingest';
 import dataRoutes from './routes/data';
+import newsRoutes from './routes/news';
 import enterpriseRoutes from './routes/enterprise';
 
 import { bootstrapSchedules } from './lib/scheduler';
@@ -386,6 +387,7 @@ app.use('/api/dlq', dlqRoutes);
 app.use('/api/v1/entities', entitySearchLimiter, entitiesRoutes);
 app.use('/api/v1/ingest/csv', csvIngestRoutes);
 app.use('/api/v1/data', dataRoutes);
+app.use('/api/v1/news', newsRoutes);
 
 // NetJana Intel Pull API — external pull endpoint for full lead card details.
 // Mounted at /v1 (not /api) to clearly distinguish it from internal APIs.

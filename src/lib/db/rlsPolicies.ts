@@ -17,6 +17,7 @@ const uuidTables = [
     // Child tables precede parents so VanishProtocol can delete without cascading business data.
     'employment_history', 'quarantine_employees', 'company_aliases', 'master_employees',
     'import_batches', 'companies', 'filter_definitions', 'saved_filter_views',
+    'news_keywords',
 ];
 const textOrgIdTables = [
     'lead_cards', 'llm_usage_logs', 'covospan_configs', 'covospan_push_log',
