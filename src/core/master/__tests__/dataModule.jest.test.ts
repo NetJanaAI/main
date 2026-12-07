@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createMasterSchema } from '../../../lib/db/masterSchema';
 import { importContacts, Query, wouldLoop } from '../importer';
 import { arrangeContacts, compileFilter, FilterError, Group, listFields, searchContacts } from '../filters';
-import { parseRow } from '../rows';
+import { isSensitiveColumn, parseRow } from '../rows';
 import { listCompanies, setParent } from '../groups';
 
 const ORG = '11111111-1111-1111-1111-111111111111';
@@ -36,6 +36,13 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close(); });
 
 describe('upload', () => {
+    it('refuses tax ID columns but keeps ordinary tax fields', () => {
+        const ids = ['tax_id', 'Tax ID', 'TaxID', 'Tax No.', 'Tax Number', 'Tax Identification Number', 'Taxpayer ID', 'TIN', 'TIN No'];
+        expect(ids.filter((h) => !isSensitiveColumn(h))).toEqual([]);
+        const ordinary = ['Tax Notes', 'Tax Amount', 'GSTIN', 'Marketing', 'Rating'];
+        expect(ordinary.filter(isSensitiveColumn)).toEqual([]);
+    });
+
     it('cleans, links companies to their group and sets aside bad rows', async () => {
         const report = await importContacts(query, ORG, FILE, 'file.csv');
         expect(report).toMatchObject({

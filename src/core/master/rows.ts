@@ -9,7 +9,7 @@ const ROLE_ACCOUNTS = new Set(['info', 'sales', 'admin', 'contact', 'support', '
 const FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'rediffmail.com', 'proton.me', 'protonmail.com', 'aol.com']);
 const PLACEHOLDER_NAMES = new Set(['test', 'na', 'n/a', 'none', 'null', 'unknown', 'xxx', '-', '.']);
 // Columns we refuse to store at all.
-const SENSITIVE = /(aadhaa?r|^pan$|pan_?(no|number|card)|passport|^ssn$|social_security|bank|account_?(no|number)|ifsc|iban|card_?(no|number)|cvv|password|health|medical|blood|religion|caste)/;
+const SENSITIVE = /(aadhaa?r|^pan$|pan_?(no|number|card)|passport|^ssn$|social_security|tax_?(id|no|number|identification|identifier)(_|$)|taxpayer|(^|_)tin(_|$)|bank|account_?(no|number)|ifsc|iban|card_?(no|number)|cvv|password|health|medical|blood|religion|caste)/;
 
 const HEADERS = new Map<string, string>(Object.entries({
     name: 'full_name', full_name: 'full_name', contact_name: 'full_name', employee_name: 'full_name',
