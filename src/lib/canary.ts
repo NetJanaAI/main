@@ -60,23 +60,17 @@ export class HACanary {
             console.error(`[Canary] [${region}] Failed to report heartbeat:`, e.message);
 
             if (process.env.SLACK_WEBHOOK_URL) {
+                // An alerting failure must not escape the heartbeat.
                 await axios.post(process.env.SLACK_WEBHOOK_URL, {
                     text: `*🚨 Critical: Canary Failure [${region}]*`,
                     attachments: [{
                         color: "#FF0000",
                         text: `Canary reported a fatal error: ${e.message}`
                     }]
-                }, { timeout: 5000 });
+                }, { timeout: 5000 }).catch((slackErr: any) => {
+                    console.error('[Canary] Slack alert failed:', slackErr.message);
+                });
             }
-        }
-
-
-        // S1-4 Fix: DroughtMonitor was implemented but never scheduled.
-        // Run it on every 5-min heartbeat so ops are alerted when signal volume drops to 0.
-        try {
-            await SignalDroughtMonitor.checkDrought();
-        } catch (e: any) {
-            console.warn(`[Canary] DroughtMonitor check failed:`, e.message);
         }
     }
 }
