@@ -14,6 +14,7 @@ import { ChatOpenAI } from '@langchain/openai';
 import { getSharedRedisClient } from './redis';
 import { TokenTracker } from './ai/token-tracker';
 import { llmCallDuration } from './telemetry';
+import { SpendLimitError } from './spendLimit';
 
 function getSpendRedis() {
     return getSharedRedisClient();
@@ -113,12 +114,9 @@ export interface ModelCallOptions {
     tokensSaved?: number; // Estimated tokens already saved by TOON before calling
 }
 
-export async function callModel(opts: ModelCallOptions): Promise<string> {
-    const { role, system, user, orgId, spendKey, dailyLimit = 400, tokensSaved = 0 } = opts;
-
-    // S1-2 Fix: Atomic spend guard — INCR + EXPIRE in a single pipeline, then check.
-    // Eliminates the TOCTOU race where two concurrent workers could both read 399,
-    // both pass the limit check, and both proceed past budget.
+/** Counts one call against the daily budget before it is made, so retries count too. */
+async function reserveCall(spendKey: string, dailyLimit: number): Promise<void> {
+    // INCR + EXPIRE in one pipeline, then check, so two workers cannot both pass the last slot.
     let newCount: number;
     try {
         const redis = getSpendRedis();
@@ -139,8 +137,12 @@ export async function callModel(opts: ModelCallOptions): Promise<string> {
     if (newCount > dailyLimit) {
         // Roll back the increment so the counter stays accurate
         try { getSpendRedis().decr(spendKey).catch(() => {}); } catch { /* ignore */ }
-        throw new Error(`[ModelAPI] Daily spend limit (${dailyLimit}) reached for key: ${spendKey}`);
+        throw new SpendLimitError(`[ModelAPI] Daily spend limit (${dailyLimit}) reached for key: ${spendKey}`);
     }
+}
+
+export async function callModel(opts: ModelCallOptions): Promise<string> {
+    const { role, system, user, orgId, spendKey, dailyLimit = 400, tokensSaved = 0 } = opts;
 
     const config = MODEL_CONFIG[role];
     let client: any;
@@ -172,6 +174,7 @@ export async function callModel(opts: ModelCallOptions): Promise<string> {
     }
 
     for (let attempt = 0; attempt < 2; attempt++) {
+        await reserveCall(spendKey, dailyLimit);
         try {
             const userPrompt = attempt === 0
                 ? user
@@ -189,7 +192,7 @@ export async function callModel(opts: ModelCallOptions): Promise<string> {
                 output_tokens: TokenTracker.estimateTokens(res.content as string)
             };
 
-            // Record Usage
+            // Record Usage. The answer is already paid for, so a failure here must not discard it.
             await TokenTracker.recordUsage({
                 orgId,
                 role,
@@ -197,9 +200,8 @@ export async function callModel(opts: ModelCallOptions): Promise<string> {
                 inputTokens: usage.input_tokens || usage.prompt_tokens || 0,
                 outputTokens: usage.output_tokens || usage.completion_tokens || 0,
                 tokensSaved
-            });
+            }).catch((e: Error) => console.warn('[ModelAPI] Usage not recorded:', e.message));
 
-            // NOTE: cache.incr(spendKey) removed — the atomic pipeline above already incremented.
             return res.content as string;
         } catch (error) {
             console.warn(`[ModelAPI] Inference attempt ${attempt + 1} failed for ${role}:`, (error as Error).message);

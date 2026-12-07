@@ -18,11 +18,12 @@ import { DeadLetterQueue } from '../lib/DeadLetterQueue';
 import { Server } from 'socket.io';
 import { db } from '../lib/database';
 import { emitToOrg } from '../lib/socketRooms';
+import { SpendLimitError, waitOutSpendLimit } from '../lib/spendLimit';
 
 export function setupTier3Worker(io?: Server | null): Worker {
     const critic = new AdversarialCritic();
 
-    const worker = new Worker(TIER3_QUEUE_NAME, async (job: Job) => {
+    const worker = new Worker(TIER3_QUEUE_NAME, waitOutSpendLimit(async (job: Job) => {
         const { signal, org_id } = job.data;
 
         console.log(`[Tier3Worker] Enriching signal ${signal?.signal_id} for org ${org_id}`);
@@ -83,6 +84,7 @@ export function setupTier3Worker(io?: Server | null): Worker {
             return { status: 'rejected_to_dlq', frictionScore: result.frictionScore };
 
         } catch (err: any) {
+            if (err instanceof SpendLimitError) throw err;
             console.error(`[Tier3Worker] Job ${job.id} failed:`, err.message);
 
             await DeadLetterQueue.log({
@@ -97,7 +99,7 @@ export function setupTier3Worker(io?: Server | null): Worker {
 
             throw err; // BullMQ will retry per queue config
         }
-    }, {
+    }), {
         connection,
         concurrency: 1, // Adversarial critic is LLM-heavy — 1 at a time to stay within spend guard
     });
