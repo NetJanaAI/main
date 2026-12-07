@@ -3,6 +3,7 @@ import format from 'pg-format';
 import { tenantRlsStatements, SYSTEM_ROLE } from './db/rlsPolicies';
 import { devFallbacksAllowed } from './secrets';
 import { createMasterSchema } from './db/masterSchema';
+import { lockMigrations, tolerate } from './db/migrationGuards';
 
 // Read database configuration from environment (supports direct DATABASE_URL or Vercel Supabase integration POSTGRES_URL)
 const DATABASE_URL = process.env.DATABASE_URL ||
@@ -217,6 +218,7 @@ export async function initDb() {
     const client = await connectWithRetry(pool);
     try {
         await client.query('BEGIN');
+        await lockMigrations(client);
 
         // 1. Tenants Table (Stage 9)
         await client.query(`
@@ -235,22 +237,22 @@ export async function initDb() {
         `);
 
         // Migration logic for existing tables
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS display_name TEXT"); } catch(e) {}
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS clerk_user_id TEXT UNIQUE"); } catch(e) {}
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS clerk_org_id TEXT UNIQUE"); } catch(e) {}
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT 'free'"); } catch(e) {}
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS tier TEXT DEFAULT 'free'"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS display_name TEXT");
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS clerk_user_id TEXT UNIQUE");
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS clerk_org_id TEXT UNIQUE");
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan TEXT DEFAULT 'free'");
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS tier TEXT DEFAULT 'free'");
         // Razorpay subscription that extra seats are billed to (NULL = no paid plan on file).
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS razorpay_subscription_id TEXT"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS razorpay_subscription_id TEXT");
         // Last status Razorpay reported for that subscription (created, authenticated, active, ...).
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS razorpay_subscription_status TEXT"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS razorpay_subscription_status TEXT");
         // Set when Clerk reports the user or organisation deleted. Inactive tenants cannot authenticate; their data stays until an admin purges it.
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ");
         // Set when VanishProtocol.purge has erased the tenant's data; the row stays as an anonymous tombstone for the audit trail.
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS purged_at TIMESTAMPTZ"); } catch(e) {}
-        try { await client.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_razorpay_subscription ON tenants (razorpay_subscription_id) WHERE razorpay_subscription_id IS NOT NULL"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS purged_at TIMESTAMPTZ");
+        await tolerate(client, "CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_razorpay_subscription ON tenants (razorpay_subscription_id) WHERE razorpay_subscription_id IS NOT NULL");
         // Creation time of the newest Razorpay event applied, so a late older event cannot overwrite it.
-        try { await client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS razorpay_status_at TIMESTAMPTZ"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS razorpay_status_at TIMESTAMPTZ");
         // Razorpay delivers at least once; the event id is recorded in the same transaction as its effect.
         await client.query(`
             CREATE TABLE IF NOT EXISTS razorpay_events (
@@ -321,9 +323,9 @@ export async function initDb() {
             );
         `);
         // Migration for existing DLQ tables
-        try { await client.query("ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS source_queue TEXT"); } catch(e) {}
-        try { await client.query("ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES tenants(id)"); } catch(e) {}
-        try { await client.query("ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS metadata JSONB"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS source_queue TEXT");
+        await tolerate(client, "ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS organization_id UUID REFERENCES tenants(id)");
+        await tolerate(client, "ALTER TABLE dead_letter_queue ADD COLUMN IF NOT EXISTS metadata JSONB");
         // Created here (not only lazily by DeadLetterQueue.archiveOldEntries) so it gets a tenant policy below.
         await client.query(`
             CREATE TABLE IF NOT EXISTS dead_letter_queue_archive (
@@ -422,7 +424,7 @@ export async function initDb() {
             );
         `);
         // Multi-tenant remediation: schedules are unique per org/domain, not globally.
-        try { await client.query("ALTER TABLE scrape_schedules DROP CONSTRAINT IF EXISTS scrape_schedules_domain_key"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE scrape_schedules DROP CONSTRAINT IF EXISTS scrape_schedules_domain_key");
         await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_scrape_schedules_org_domain ON scrape_schedules (organization_id, domain);`);
 
         // 6. Campaigns Table (Stage 6) — must exist before roi_exports
@@ -439,7 +441,7 @@ export async function initDb() {
             );
         `);
         // Multi-tenant remediation: campaign domains must only be unique per org.
-        try { await client.query("ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS campaigns_domain_key"); } catch(e) {}
+        await tolerate(client, "ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS campaigns_domain_key");
         await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_campaigns_org_domain ON campaigns (organization_id, domain);`);
 
         // 7. Lead Influence Data Table (Phase 6) — requires scrape_results
