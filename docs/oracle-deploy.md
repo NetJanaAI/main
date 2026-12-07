@@ -22,10 +22,13 @@ The database stays on Supabase. It holds no secrets; secrets live in a `.env` fi
 | `SYSTEM_DATABASE_URL` | same host, user `netjana_system.<project-ref>` |
 | `METRICS_BEARER_TOKEN`, `HMAC_SECRET`, `API_KEY_SECRET`, `NETJANA_PULL_API_KEY`, `LITELLM_MASTER_KEY`, `CREDENTIAL_ENCRYPTION_KEY` | new random values |
 | `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Clerk dashboard |
+| `CLERK_WEBHOOK_SECRET` | Clerk dashboard > Webhooks: endpoint `https://<NETJANA_DOMAIN>/api/webhooks/clerk`, events `user.created`, `organization.created`, `user.deleted` |
+| `PG_SSL_CA_CERT` | Supabase > Database settings > SSL certificate. Paste the whole PEM inside double quotes. Do not turn verification off |
+| `ALLOWED_INGEST_IPS` | required; `127.0.0.1` if nothing posts to `/api/ingest` |
 | `GOOGLE_API_KEY` | Google AI Studio |
 | `NETJANA_HMAC_SECRET`, `CONVOSPAN_WEBHOOK_URL`, `CONVOSPAN_API_KEY` | must match the ConvoSpan side |
 | `ALLOWED_ORIGINS` | `https://<NETJANA_DOMAIN>` |
-| `ALLOWED_INGEST_IPS`, `SENTRY_DSN`, `SLACK_WEBHOOK_URL`, `PAGERDUTY_ROUTING_KEY` | optional |
+| `SENTRY_DSN`, `SLACK_WEBHOOK_URL`, `PAGERDUTY_ROUTING_KEY` | optional |
 
 ## Run and update
 
