@@ -299,7 +299,11 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         const cleanName = canonicalName.toUpperCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
         const entityId: string = known.rows[0]?.entity_id || cin || `COMP_${crypto.createHash('sha256').update(cleanName).digest('hex').slice(0, 16)}`;
 
-        const amount = (value?: string) => Number.isFinite(parseFloat(value ?? '')) ? parseFloat(value!) : undefined;
+        // "1,00,000" is a number; "5 lakh" is left out rather than stored as 5.
+        const amount = (value?: string) => {
+            const digits = (value ?? '').replace(/[,\s₹]/g, '');
+            return digits && Number.isFinite(Number(digits)) ? Number(digits) : undefined;
+        };
 
         // Empty cells are left out, so a later file cannot blank what an earlier one filled.
         const data = {
@@ -318,9 +322,11 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         // Another spelling of a company already in this workspace goes to that node, not a second one.
         const sameEntity = await write(
             `UPDATE graph_nodes SET data = COALESCE(data, '{}'::jsonb) || $1::jsonb
+                 || CASE WHEN label = $4 OR COALESCE(data->'aliases', '[]'::jsonb) ? $4 THEN '{}'::jsonb
+                    ELSE jsonb_build_object('aliases', COALESCE(data->'aliases', '[]'::jsonb) || to_jsonb($4::text)) END
              WHERE id = (SELECT id FROM graph_nodes WHERE type = 'ORG' AND organization_id = $2::uuid AND data->>'entityId' = $3 LIMIT 1)
              RETURNING id`,
-            [JSON.stringify(data), orgId, entityId]
+            [JSON.stringify(data), orgId, entityId, canonicalName]
         );
         if (sameEntity.rows[0]) return { entityId, nodeId: sameEntity.rows[0].id, name: canonicalName, isNew: false };
 
@@ -353,7 +359,8 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         const linkedinUrl = row.linkedinUrl || undefined;
 
         // Defaults filled in for a new record must not overwrite what an earlier file saved.
-        const defaulted = [!row.designation && 'designation', !(row.companyName || row.company) && 'companyName'].filter(Boolean);
+        const hasCompany = Boolean(row.companyName || row.company);
+        const defaulted = [...(row.designation ? [] : ['designation']), ...(hasCompany ? [] : ['companyName', 'employerEntityId'])];
         let result = { contactId: '', createdCompany: false };
 
         // One transaction, so a row reported as failed leaves nothing behind.
@@ -376,26 +383,43 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             };
 
             // Nodes are keyed by name, so a different email or company means a namesake: replace, don't mix.
+            // The company is the same if either its entity or its name matches.
             const nodeRes = await tx.query(
                 `INSERT INTO graph_nodes (type, label, data, organization_id)
                  VALUES ('EMPLOYEE', $1, $2, $3::uuid)
                  ON CONFLICT (type, label, organization_id) DO UPDATE SET data = CASE
                      WHEN graph_nodes.data->>'email' <> EXCLUDED.data->>'email'
-                       OR UPPER(graph_nodes.data->>'companyName') <> UPPER((EXCLUDED.data - $4::text[])->>'companyName')
+                       OR (UPPER(graph_nodes.data->>'companyName') <> UPPER((EXCLUDED.data - $4::text[])->>'companyName')
+                           AND graph_nodes.data->>'employerEntityId' IS DISTINCT FROM (EXCLUDED.data - $4::text[])->>'employerEntityId')
                      THEN EXCLUDED.data
                      ELSE COALESCE(graph_nodes.data, '{}'::jsonb) || (EXCLUDED.data - $4::text[])
                  END
-                 RETURNING id`,
-                [name, JSON.stringify(contact), orgId, defaulted]
+                 RETURNING id, data->>'companyName' AS company`,
+                [name, JSON.stringify({ ...contact, employerEntityId: employer.entityId }), orgId, defaulted]
             );
+            const employee = nodeRes.rows[0];
+            const edgeData = JSON.stringify({ designation, department });
 
-            await tx.query(
-                `INSERT INTO graph_edges (from_id, to_id, type, data, organization_id)
-                 VALUES ($1, $2, 'EMPLOYED_AT', $3, $4::uuid)
-                 ON CONFLICT (from_id, to_id, type, organization_id)
-                 DO UPDATE SET data = COALESCE(graph_edges.data, '{}'::jsonb) || (EXCLUDED.data - $5::text[])`,
-                [nodeRes.rows[0].id, employer.nodeId, JSON.stringify({ designation, department }), orgId, defaulted]
-            );
+            if (!hasCompany && employee.company !== companyName) {
+                // The file names no company and the saved one survived the merge: keep that link.
+                await tx.query(
+                    `UPDATE graph_edges SET data = COALESCE(data, '{}'::jsonb) || ($1::jsonb - $2::text[])
+                     WHERE from_id = $3 AND type = 'EMPLOYED_AT' AND organization_id = $4::uuid`,
+                    [edgeData, defaulted, employee.id, orgId]
+                );
+            } else {
+                await tx.query(
+                    "DELETE FROM graph_edges WHERE from_id = $1 AND to_id <> $2 AND type = 'EMPLOYED_AT' AND organization_id = $3::uuid",
+                    [employee.id, employer.nodeId, orgId]
+                );
+                await tx.query(
+                    `INSERT INTO graph_edges (from_id, to_id, type, data, organization_id)
+                     VALUES ($1, $2, 'EMPLOYED_AT', $3, $4::uuid)
+                     ON CONFLICT (from_id, to_id, type, organization_id)
+                     DO UPDATE SET data = COALESCE(graph_edges.data, '{}'::jsonb) || (EXCLUDED.data - $5::text[])`,
+                    [employee.id, employer.nodeId, edgeData, orgId, defaulted]
+                );
+            }
 
             result = { contactId, createdCompany: employer.isNew };
         });

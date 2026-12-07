@@ -8,6 +8,7 @@ jest.mock('../../../lib/database', () => ({
     query: (sql: string, params: any[]) => pg.query(sql, params),
     queryWithOrg: (sql: string, params: any[]) => pg.query(sql, params),
     withOrgTransaction: (_org: string, fn: any) => pg.transaction(fn),
+    db: { queryWithOrg: (sql: string, params: any[]) => pg.query(sql, params) },
 }));
 
 const indexed: any[] = [];
@@ -16,6 +17,7 @@ jest.mock('../../rag/TenantRAGStore', () => ({
 }));
 
 import { CsvIngestionService } from '../csv-ingestion-service';
+import { KnowledgeGraphService } from '../../knowledge-graph';
 
 jest.setTimeout(60_000);
 
@@ -129,5 +131,46 @@ describe('re-uploads, failed rows and search records', () => {
         await upload(tenant, 'employee', 'name,company\nAsha,Fallback Co', true);
         expect(indexed.map((d) => d.metadata.company_name)).toEqual(['Fallback Co', 'Fallback Co']);
         expect(indexed.map((d) => d.content).join()).not.toMatch(/undefined|N\/A \(CIN/);
+    });
+});
+
+describe('amounts, alternate spellings and employer changes', () => {
+    const upload = (tenant: string, type: 'company' | 'employee', csv: string) => CsvIngestionService.ingestCsv(csv, { type, orgId: tenant });
+    const employers = async (tenant: string) =>
+        (await pg.query<any>('SELECT o.label FROM graph_edges e JOIN graph_nodes o ON o.id = e.to_id WHERE e.organization_id = $1::uuid ORDER BY 1', [tenant])).rows.map((r) => r.label);
+
+    it('reads amounts written with separators and ignores ones it cannot read', async () => {
+        const tenant = 'a0000000-0000-0000-0000-000000000001';
+        await upload(tenant, 'company', 'canonicalName,authorizedCapital,paidUpCapital\nComma Co,"1,000,000","₹ 1,00,000"');
+        await upload(tenant, 'company', 'canonicalName,authorizedCapital\nComma Co,5 lakh');
+        const data = (await pg.query<any>('SELECT data FROM graph_nodes WHERE organization_id = $1::uuid', [tenant])).rows[0].data;
+        expect(data).toMatchObject({ authorizedCapital: 1000000, paidUpCapital: 100000 });
+    });
+
+    it('finds a company by a spelling that was merged into it', async () => {
+        const tenant = 'a0000000-0000-0000-0000-000000000002';
+        await upload(tenant, 'employee', 'name,companyName\nAsha,Beta Works');
+        await upload(tenant, 'employee', 'name,companyName\nBala,BETA-WORKS');
+        for (const spelling of ['Beta Works', 'BETA-WORKS']) {
+            expect(await KnowledgeGraphService.getGraphContext(spelling, tenant)).toContain('Bala');
+        }
+    });
+
+    it('keeps details when the same company is spelled differently', async () => {
+        const tenant = 'a0000000-0000-0000-0000-000000000003';
+        await upload(tenant, 'employee', 'name,companyName,cin,phone\nAsha,Gamma Mills,U123,9820011223');
+        await upload(tenant, 'employee', 'name,companyName,cin\nAsha,Gamma Mills Private Limited,U123');
+        const data = (await pg.query<any>("SELECT data FROM graph_nodes WHERE type = 'EMPLOYEE' AND organization_id = $1::uuid", [tenant])).rows[0].data;
+        expect(data.phone).toBe('9820011223');
+        expect(await employers(tenant)).toEqual(['Gamma Mills']);
+    });
+
+    it('moves the employer link when the company changes, and not when the file omits it', async () => {
+        const tenant = 'a0000000-0000-0000-0000-000000000004';
+        await upload(tenant, 'employee', 'name,companyName\nAsha,Old Co');
+        await upload(tenant, 'employee', 'name,companyName\nAsha,New Co');
+        expect(await employers(tenant)).toEqual(['New Co']);
+        await upload(tenant, 'employee', 'name,department\nAsha,Tech');
+        expect(await employers(tenant)).toEqual(['New Co']);
     });
 });
