@@ -20,6 +20,9 @@ let dbUnreachableUntil = 0;
 const DB_COOLDOWN_MS = 60000; // 1 minute circuit-breaker cooldown
 
 function normalizeSignal(row: any): any {
+    // raw_text is shortened for display, so a retry uses the whole signal when it was kept.
+    if (row.metadata?.signal) return row.metadata.signal;
+
     let rawPayload: Record<string, any> = {};
     try {
         if (typeof row.raw_text === 'string') {
@@ -122,7 +125,8 @@ export const DeadLetterQueue = {
             triangulated_sources: row.metadata?.triangulated_sources || [],
             is_retry: true,
             original_error: row.error,
-            organization_id: row.organization_id
+            // Tier 2 reads org_id; without it the lead is not filed under this tenant.
+            org_id: row.organization_id ?? undefined
         });
 
         // Remove from DLQ on successful re-enqueue
