@@ -79,6 +79,15 @@ function toFiniteIntentScore(value: unknown): number {
     return Math.round(numeric);
 }
 
+// CraftMyFunnel rejects the whole signal when a field is longer than this.
+function clip(value: unknown, max: number): string | undefined {
+    return value ? String(value).slice(0, max) : undefined;
+}
+
+function toIso(value: unknown): string | undefined {
+    return value instanceof Date ? value.toISOString() : (value as string) || undefined;
+}
+
 function assertValidPayload(payload: CraftMyFunnelLeadPayload) {
     if (!payload.lead.lead_id) {
         throw new Error('CraftMyFunnel payload missing lead.lead_id');
@@ -117,7 +126,7 @@ export function computeCraftMyFunnelSignature(secret: string, timestamp: string,
 }
 
 export function mapLeadCardToCraftMyFunnelPayload(leadData: any, options: SendOptions = {}): CraftMyFunnelLeadPayload {
-    const timestamp = leadData.created_at || new Date().toISOString();
+    const timestamp = toIso(leadData.created_at) || new Date().toISOString();
     const payload: CraftMyFunnelLeadPayload = {
         event: options.event || 'LEAD_CARD_READY',
         source: 'netjana-intel',
@@ -125,21 +134,21 @@ export function mapLeadCardToCraftMyFunnelPayload(leadData: any, options: SendOp
         campaign_id: options.campaignId,
         lead: {
             lead_id: String(leadData.lead_id || ''),
-            company_name: String(leadData.company_name || leadData.card_company || '').trim(),
+            company_name: String(leadData.company_name || leadData.card_company || '').trim().slice(0, 160),
             intent_score: toFiniteIntentScore(leadData.intent_score),
-            geo_state: leadData.geo_state || undefined,
-            sector: leadData.sector || undefined,
-            source_id: leadData.source_id || undefined,
+            geo_state: clip(leadData.geo_state, 80),
+            sector: clip(leadData.sector, 120),
+            source_id: clip(leadData.source_id, 120),
             buying_stage: normalizeBuyingStage(leadData.buying_stage),
-            procurement_category: leadData.procurement_category || undefined,
-            procurement_timeline: leadData.procurement_timeline || undefined,
+            procurement_category: clip(leadData.procurement_category, 160),
+            procurement_timeline: clip(leadData.procurement_timeline, 160),
             verity_tier: normalizeVerityTier(leadData.verity_tier),
             is_triangulated: Boolean(leadData.is_triangulated),
-            card_company: leadData.card_company || leadData.company_name || undefined,
-            card_why_now: leadData.card_why_now || undefined,
-            card_what_they_need: leadData.card_what_they_need || undefined,
-            card_do_this: leadData.card_do_this || undefined,
-            created_at: leadData.created_at || timestamp,
+            card_company: clip(leadData.card_company || leadData.company_name, 320),
+            card_why_now: clip(leadData.card_why_now, 400),
+            card_what_they_need: clip(leadData.card_what_they_need, 300),
+            card_do_this: clip(leadData.card_do_this, 240),
+            created_at: timestamp,
         },
         meta: {
             pushed_by: 'netjana',
