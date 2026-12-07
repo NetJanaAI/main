@@ -88,6 +88,8 @@ export async function emitLeadCard(io: Server, leadData: any) {
         // 2. Write to Redis
         const pipeline = redis.pipeline();
         pipeline.zadd('live_leads', intent_score, lead_id);
+        // lead:<id> expires after 24h; keep only the highest-scoring 5000 ids so the set cannot grow forever.
+        pipeline.zremrangebyrank('live_leads', 0, -5001);
         pipeline.setex(`lead:${lead_id}`, 24 * 3600, JSON.stringify(leadData));
         await pipeline.exec();
     } catch (e: any) {
