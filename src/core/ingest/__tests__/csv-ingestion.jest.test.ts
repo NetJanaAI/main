@@ -1,7 +1,10 @@
 import { CsvIngestionService } from '../csv-ingestion-service';
 
 // Mock database query to avoid requiring live Postgres in unit tests
+const TENANT = '11111111-1111-1111-1111-111111111111';
+
 jest.mock('../../../lib/database', () => ({
+    queryWithOrg: jest.fn(async () => ({ rows: [{ id: 'node_1', inserted: true }] })),
     query: jest.fn(async (sql: string, params: any[]) => {
         if (sql.includes('SELECT entity_id FROM canonical_entity_cache')) {
             // Return found for existing test CIN
@@ -79,6 +82,7 @@ describe('CsvIngestionService', () => {
 
             const report = await CsvIngestionService.ingestCsv(csv, {
                 type: 'company',
+                orgId: TENANT,
                 mapping: {
                     'Company Name': 'canonicalName',
                     'CIN': 'cin',
@@ -98,6 +102,7 @@ describe('CsvIngestionService', () => {
 
             const report = await CsvIngestionService.ingestCsv(csv, {
                 type: 'employee',
+                orgId: TENANT,
                 mapping: {
                     'Employee Name': 'name',
                     'Designation': 'designation',
@@ -118,6 +123,7 @@ describe('CsvIngestionService', () => {
 
             const report = await CsvIngestionService.ingestCsv(csv, {
                 type: 'company',
+                orgId: TENANT,
                 mapping: {
                     'Company Name': 'canonicalName',
                     'CIN': 'cin'
