@@ -73,7 +73,8 @@ export function parseRow(raw: Record<string, string>): RowResult {
         const value = String(cell ?? '').trim();
         const key = normaliseKey(header);
         if (!key || !value || isSensitiveColumn(header)) continue;
-        const field = HEADERS.get(key);
+        // A "LinkedIn ID" is often a handle or number: only a profile URL counts, or the whole row would be rejected.
+        const field = key === 'linkedin_id' && !normaliseLinkedin(value) ? undefined : HEADERS.get(key);
         // A second column for the same field is kept as an extra column, not thrown away.
         if (field && known[field] === undefined) known[field] = value.slice(0, MAX_VALUE_LENGTH);
         else if (Object.keys(custom).length < MAX_CUSTOM_KEYS) custom[key] = value.slice(0, MAX_VALUE_LENGTH);

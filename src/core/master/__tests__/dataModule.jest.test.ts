@@ -56,6 +56,11 @@ describe('upload', () => {
         expect(missed).toEqual([]);
     });
 
+    it.each(['asha-rao', '123456789'])('keeps a bare LinkedIn ID (%s) as an extra column', (id) => {
+        const result = parseRow({ Name: 'Asha', Email: 'asha@acme.example', 'LinkedIn ID': id });
+        expect(result).toMatchObject({ contact: { linkedin_url: null, custom: { linkedin_id: id } } });
+    });
+
     it('keeps a second column for the same field as an extra column', () => {
         const result = parseRow({ Name: 'Asha', Email: 'asha@acme.example', 'Official Email': 'a.rao@acme.example' });
         expect(result).toMatchObject({ contact: { email: 'asha@acme.example', custom: { official_email: 'a.rao@acme.example' } } });
