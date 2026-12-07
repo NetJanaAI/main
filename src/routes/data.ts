@@ -9,6 +9,7 @@ import { csvField } from '../lib/csv';
 import { importContacts, Query } from '../core/master/importer';
 import { arrangeContacts, FilterError, Group, listFields, searchContacts, compileFilter } from '../core/master/filters';
 import { MAX_ROWS } from '../core/master/rows';
+import { listCompanies, setParent } from '../core/master/groups';
 
 const router = Router();
 router.use(requireTenant);
@@ -144,6 +145,29 @@ router.delete('/views/:id', async (req: TenantRequest, res) => {
         return res.json({ ok: true });
     } catch (error) {
         return handle(res, 'Deleting the view', error);
+    }
+});
+
+router.get('/companies', async (req: TenantRequest, res) => {
+    try {
+        const orgId = req.organizationId!;
+        return res.json({ companies: await inTenant(orgId, (q) => listCompanies(q, orgId)) });
+    } catch (error) {
+        return handle(res, 'Company list', error);
+    }
+});
+
+router.patch('/companies/:id/parent', async (req: TenantRequest, res) => {
+    try {
+        const id = z.string().uuid().parse(req.params.id);
+        const { parentId } = z.object({ parentId: z.string().uuid().nullable() }).parse(req.body);
+        const orgId = req.organizationId!;
+        const refused = await inTenant(orgId, (q) => setParent(q, orgId, id, parentId));
+        if (refused === 'not_found') return res.status(404).json({ error: 'Company not found' });
+        if (refused === 'loop') return res.status(409).json({ error: 'That would make a company its own parent.' });
+        return res.json({ ok: true });
+    } catch (error) {
+        return handle(res, 'Changing the parent', error);
     }
 });
 

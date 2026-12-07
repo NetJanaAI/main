@@ -25,6 +25,7 @@ const KnowledgeBase = lazy(() => import("./pages/app/KnowledgeBase"));
 const CompanyDossier = lazy(() => import("./pages/app/CompanyDossier"));
 const CsvIngestion = lazy(() => import("./pages/app/CsvIngestion"));
 const DataWorkbench = lazy(() => import("./pages/app/DataWorkbench"));
+const GroupMap = lazy(() => import("./pages/app/GroupMap"));
 
 const PageFallback = () => <div className="p-8 text-sm text-white/50" role="status">Loading…</div>;
 const page = (node: ReactNode) => <Suspense fallback={<PageFallback />}>{node}</Suspense>;
@@ -56,6 +57,7 @@ export default function AppRoutes() {
           <Route path="csv-ingest" element={page(<CsvIngestion />)} />
           <Route path="ingest" element={page(<CsvIngestion />)} />
           <Route path="data" element={page(<DataWorkbench />)} />
+          <Route path="groups" element={page(<GroupMap />)} />
           <Route path="knowledge" element={page(<KnowledgeBase />)} />
           <Route path="reports" element={page(<Reports />)} />
           <Route path="api" element={page(<ApiManager />)} />
