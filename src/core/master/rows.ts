@@ -1,6 +1,6 @@
 // Turns one uploaded CSV row into a clean contact, or says why it cannot be used. No database here.
 // The thresholds and lists below are the whole rule set: change them here and bump SCORE_VERSION.
-export const SCORE_VERSION = 'v1';
+export const SCORE_VERSION = 'v2';
 export const MAX_ROWS = 20_000;
 const MAX_CUSTOM_KEYS = 30;
 const MAX_VALUE_LENGTH = 300;
@@ -14,9 +14,10 @@ const SENSITIVE = /(aadhaa?r|^pan$|pan_?(no|number|card)|passport|^ssn$|social_s
 const HEADERS = new Map<string, string>(Object.entries({
     name: 'full_name', full_name: 'full_name', contact_name: 'full_name', employee_name: 'full_name',
     first_name: 'first_name', last_name: 'last_name',
-    email: 'email', email_address: 'email', work_email: 'email',
-    phone: 'phone', mobile: 'phone', phone_number: 'phone', contact_number: 'phone',
-    linkedin: 'linkedin_url', linkedin_url: 'linkedin_url', linkedin_profile: 'linkedin_url',
+    email: 'email', email_address: 'email', work_email: 'email', email_id: 'email', e_mail: 'email', e_mail_id: 'email', emailid: 'email',
+    mail_id: 'email', official_email: 'email', official_email_id: 'email', work_email_id: 'email',
+    phone: 'phone', mobile: 'phone', phone_number: 'phone', contact_number: 'phone', mobile_no: 'phone', mobile_number: 'phone', phone_no: 'phone', contact_no: 'phone',
+    linkedin: 'linkedin_url', linkedin_url: 'linkedin_url', linkedin_profile: 'linkedin_url', linkedin_profile_url: 'linkedin_url', linkedin_id: 'linkedin_url', linked_in: 'linkedin_url',
     department: 'department', dept: 'department', function: 'department',
     seniority: 'seniority', level: 'seniority',
     location: 'location', city: 'location',
@@ -73,7 +74,8 @@ export function parseRow(raw: Record<string, string>): RowResult {
         const key = normaliseKey(header);
         if (!key || !value || isSensitiveColumn(header)) continue;
         const field = HEADERS.get(key);
-        if (field) known[field] ??= value.slice(0, MAX_VALUE_LENGTH);
+        // A second column for the same field is kept as an extra column, not thrown away.
+        if (field && known[field] === undefined) known[field] = value.slice(0, MAX_VALUE_LENGTH);
         else if (Object.keys(custom).length < MAX_CUSTOM_KEYS) custom[key] = value.slice(0, MAX_VALUE_LENGTH);
     }
 

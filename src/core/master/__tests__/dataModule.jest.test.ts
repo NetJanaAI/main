@@ -43,6 +43,24 @@ describe('upload', () => {
         expect(ordinary.filter(isSensitiveColumn)).toEqual([]);
     });
 
+    it.each([
+        ['email', ['Email ID', 'E-mail ID', 'EmailID', 'E-Mail', 'Mail ID', 'Official Email', 'Official Email ID', 'Work Email ID']],
+        ['phone', ['Mobile No.', 'Mobile Number', 'Phone No', 'Contact No']],
+        ['linkedin_url', ['LinkedIn Profile URL', 'LinkedIn ID', 'Linked In']],
+    ])('recognises common headers for %s', (field, headers) => {
+        const value = field === 'email' ? 'asha@acme.example' : field === 'phone' ? '9820011223' : 'https://linkedin.com/in/asha';
+        const missed = headers.filter((header) => {
+            const result = parseRow({ Name: 'Asha', Email: field === 'email' ? '' : 'a@acme.example', [header]: value });
+            return !('contact' in result) || !result.contact[field as 'email' | 'phone' | 'linkedin_url'];
+        });
+        expect(missed).toEqual([]);
+    });
+
+    it('keeps a second column for the same field as an extra column', () => {
+        const result = parseRow({ Name: 'Asha', Email: 'asha@acme.example', 'Official Email': 'a.rao@acme.example' });
+        expect(result).toMatchObject({ contact: { email: 'asha@acme.example', custom: { official_email: 'a.rao@acme.example' } } });
+    });
+
     it('cleans, links companies to their group and sets aside bad rows', async () => {
         const report = await importContacts(query, ORG, FILE, 'file.csv');
         expect(report).toMatchObject({
