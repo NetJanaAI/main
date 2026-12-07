@@ -199,7 +199,7 @@ router.get('/:entityId/news', async (req: TenantRequest, res: Response) => {
         });
     } catch (error: any) {
         console.error(`[EntityAPI] News error for ${entityId}:`, error.message);
-        return res.status(500).json({ error: 'InternalServerError', message: 'Failed to fetch Google News.' });
+        return res.status(502).json({ error: 'NewsUnavailable', message: 'Google News could not be reached.' });
     }
 });
 
@@ -291,16 +291,9 @@ router.get('/:entityId/dossier', async (req: TenantRequest, res: Response) => {
         const negativeCount = articles.filter(a => a.sentiment === 'NEGATIVE').length;
         const neutralCount = articles.length - positiveCount - negativeCount;
 
-        const trends = trendsResult.status === 'fulfilled' ? trendsResult.value : {
-            query: entity.canonicalName,
-            momentumScore: 60,
-            velocityLabel: 'STEADY',
-            changePercent: 0,
-            timeframe: 'Past 30 days',
-            dataPoints: [],
-            relatedTopics: [],
-            topSearchQueries: []
-        };
+        const trends = trendsResult.status === 'fulfilled'
+            ? trendsResult.value
+            : { query: entity.canonicalName, relatedTopics: [] };
 
         const wikiRows = wikiResult.status === 'fulfilled' ? (wikiResult.value?.rows || []) : [];
         const hasWiki = wikiRows.length > 0;
@@ -321,7 +314,8 @@ router.get('/:entityId/dossier', async (req: TenantRequest, res: Response) => {
                 articles,
                 total: articles.length,
                 sentimentSummary: { positiveCount, neutralCount, negativeCount },
-                lastUpdated: new Date().toISOString()
+                lastUpdated: new Date().toISOString(),
+                unavailable: newsResult.status === 'rejected'
             },
             trends,
             wikiSummary
