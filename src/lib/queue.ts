@@ -1,5 +1,8 @@
 import { Queue, ConnectionOptions } from 'bullmq';
 
+// Failed jobs stay for audit, but not forever: a week or 5000, whichever comes first.
+const FAILED_JOB_RETENTION = { age: 7 * 24 * 3600, count: 5000 };
+
 const REDIS_URL = process.env.REDIS_URL;
 let REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 let REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379');
@@ -71,7 +74,7 @@ export const scrapeQueue = createQueue(SCRAPE_QUEUE_NAME, {
             delay: 5000,
         },
         removeOnComplete: { age: 3600, count: 1000 },
-        removeOnFail: false, // Keep failed jobs for audit
+        removeOnFail: FAILED_JOB_RETENTION, // Keep failed jobs for audit, bounded
     }
 });
 
@@ -81,7 +84,7 @@ export const influenceQueue = createQueue(INFLUENCE_QUEUE_NAME, {
         attempts: 2,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: true,
-        removeOnFail: false
+        removeOnFail: FAILED_JOB_RETENTION
     }
 });
 
@@ -117,7 +120,7 @@ export const dlqQueue = createQueue(DLQ_QUEUE_NAME, {
     defaultJobOptions: { 
         attempts: 1, // We don't retry failure-logging itself
         removeOnComplete: true,
-        removeOnFail: false
+        removeOnFail: FAILED_JOB_RETENTION
     }
 });
 
@@ -129,7 +132,7 @@ export const entityEnrichmentQueue = createQueue(ENTITY_ENRICHMENT_QUEUE_NAME, {
         attempts: 3,
         backoff: { type: 'exponential', delay: 10000 },
         removeOnComplete: { age: 86400, count: 5000 },
-        removeOnFail: false
+        removeOnFail: FAILED_JOB_RETENTION
     }
 });
 
@@ -141,7 +144,7 @@ export const ragIndexQueue = createQueue(RAG_INDEX_QUEUE_NAME, {
         attempts: 3,
         backoff: { type: 'exponential', delay: 5000 },
         removeOnComplete: { age: 3600, count: 2000 },
-        removeOnFail: false
+        removeOnFail: FAILED_JOB_RETENTION
     }
 });
 

@@ -60,6 +60,7 @@ export function setupRouterWorker() {
                 source: signal.source_id,
                 timestamp: new Date().toISOString()
             }));
+            await redis.ltrim('router_log', 0, 499);
             return { status: 'discarded', reason: 'source_disabled' };
         }
 

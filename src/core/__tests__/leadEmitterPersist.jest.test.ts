@@ -1,7 +1,7 @@
 const dbQuery = jest.fn();
 const upsert = jest.fn().mockResolvedValue(undefined);
 const exec = jest.fn().mockResolvedValue([]);
-const pipeline = { zadd: jest.fn().mockReturnThis(), setex: jest.fn().mockReturnThis(), exec };
+const pipeline = { zadd: jest.fn().mockReturnThis(), setex: jest.fn().mockReturnThis(), zremrangebyrank: jest.fn().mockReturnThis(), exec };
 const covoPush = jest.fn().mockResolvedValue(undefined);
 const cmfPush = jest.fn().mockResolvedValue(undefined);
 
@@ -47,6 +47,7 @@ describe('lead emitter persistence', () => {
 
         expect(emit).toHaveBeenCalledWith('new_lead', lead);
         expect(exec).toHaveBeenCalled();
+        expect(pipeline.zremrangebyrank).toHaveBeenCalledWith('live_leads', 0, -5001);
         expect(covoPush).toHaveBeenCalled();
         expect(cmfPush).toHaveBeenCalled();
     });
