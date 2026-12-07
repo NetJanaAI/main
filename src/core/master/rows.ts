@@ -66,10 +66,24 @@ function normaliseLinkedin(value: string): string | null {
     return match ? `https://www.linkedin.com/${match[1].toLowerCase()}/${match[2].toLowerCase()}` : null;
 }
 
+// A field with a value outside these gets the whole row rejected.
+const USABLE: Record<string, (value: string) => boolean> = {
+    email: (value) => /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/.test(value.toLowerCase()),
+    linkedin_url: (value) => normaliseLinkedin(value) !== null,
+    phone: (value) => { const length = value.replace(/\D/g, '').length; return length >= 7 && length <= 15; },
+};
+
+function isUnusable([header, cell]: [string, string]): boolean {
+    const value = String(cell ?? '').trim();
+    return USABLE[HEADERS.get(normaliseKey(header)) ?? '']?.(value) === false;
+}
+
 export function parseRow(raw: Record<string, string>): RowResult {
     const known: Record<string, string> = {};
     const custom: Record<string, string> = {};
-    for (const [header, cell] of Object.entries(raw)) {
+    // Unusable values go last, so that of two columns for one field the usable one wins.
+    const cells = Object.entries(raw).sort((a, b) => Number(isUnusable(a)) - Number(isUnusable(b)));
+    for (const [header, cell] of cells) {
         const value = String(cell ?? '').trim();
         const key = normaliseKey(header);
         if (!key || !value || isSensitiveColumn(header)) continue;
@@ -84,12 +98,11 @@ export function parseRow(raw: Record<string, string>): RowResult {
     if (!name || PLACEHOLDER_NAMES.has(name.toLowerCase())) return { reason: 'missing_or_placeholder_name' };
 
     const email = known.email?.toLowerCase() ?? null;
-    if (email && !/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/.test(email)) return { reason: 'malformed_email' };
+    if (email && !USABLE.email(email)) return { reason: 'malformed_email' };
     const linkedin = known.linkedin_url ? normaliseLinkedin(known.linkedin_url) : null;
     if (known.linkedin_url && !linkedin) return { reason: 'broken_linkedin_url' };
     if (!email && !linkedin) return { reason: 'no_email_or_linkedin' };
-    const digits = known.phone?.replace(/\D/g, '');
-    if (digits !== undefined && (digits.length < 7 || digits.length > 15)) return { reason: 'invalid_phone' };
+    if (known.phone !== undefined && !USABLE.phone(known.phone)) return { reason: 'invalid_phone' };
 
     const [mailbox, mailDomain] = email ? email.split('@') : ['', ''];
     const companyDomain = (known.company_domain ? normaliseDomain(known.company_domain) : null)

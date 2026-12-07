@@ -61,6 +61,15 @@ describe('upload', () => {
         expect(result).toMatchObject({ contact: { linkedin_url: null, custom: { linkedin_id: id } } });
     });
 
+    it.each([
+        ['email', 'Official Email', 'N.A.', 'Email', 'asha@acme.example', 'asha@acme.example'],
+        ['phone', 'Contact No', 'ext 4', 'Phone', '9820011223', '9820011223'],
+        ['linkedin_url', 'Linked In', 'yes', 'LinkedIn', 'https://linkedin.com/in/asha', 'https://www.linkedin.com/in/asha'],
+    ])('uses the usable column for %s when an earlier one is not', (field, first, bad, second, good, stored) => {
+        const result = parseRow({ Name: 'Asha', ...(field !== 'email' && { Email: 'a@acme.example' }), [first]: bad, [second]: good });
+        expect(result).toMatchObject({ contact: { [field]: stored } });
+    });
+
     it('keeps a second column for the same field as an extra column', () => {
         const result = parseRow({ Name: 'Asha', Email: 'asha@acme.example', 'Official Email': 'a.rao@acme.example' });
         expect(result).toMatchObject({ contact: { email: 'asha@acme.example', custom: { official_email: 'a.rao@acme.example' } } });
