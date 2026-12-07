@@ -5,6 +5,7 @@ import { Server } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
 import { emitLeadCard } from './lead-emitter';
 import { passesGate, readQualification, textOr } from './model-answers';
+import { SpendLimitError, waitOutSpendLimit } from '../lib/spendLimit';
 import { KnowledgeGraphService } from './knowledge-graph';
 import { resolveEntitySafe } from './entity-resolver';
 import { safeQueueIndiaMARTLead } from './collectors/indiamart-dedup';
@@ -40,6 +41,10 @@ function getVerityTier(score: number): 'TIER_1' | 'TIER_2' | 'TIER_3' {
     if (score >= 60) return 'TIER_2';
     return 'TIER_3';
 }
+
+// A spend limit keeps its type so the worker can postpone the job.
+const promptFailure = (step: string, e: unknown) =>
+    e instanceof SpendLimitError ? e : new Error(`${step} prompt failure: ${(e as Error).message}`);
 
 export function setupGeminiWorkers(io: Server) {
     // ---------------------------------------------------------
@@ -106,7 +111,7 @@ export function setupGeminiWorkers(io: Server) {
     // ---------------------------------------------------------
     // TIER_2 WORKER (3/4-Prompt Full Chain using ModelAPI)
     // ---------------------------------------------------------
-    const tier2Worker = new Worker(TIER2_QUEUE_NAME, async (job: Job) => {
+    const tier2Worker = new Worker(TIER2_QUEUE_NAME, waitOutSpendLimit(async (job: Job) => {
         const { signal, is_triangulated, triangulated_sources, enriched } = job.data;
         const dateStr = new Date().toISOString().split('T')[0];
 
@@ -143,7 +148,7 @@ OUT: { "is_buyer": bool, "confidence": num, "valid": bool, "reason": "str" }
         try {
             const gateRaw = await callModel({ role: 'gate', system: gateSysPrompt, user: gateUserPrompt, orgId, spendKey, tokensSaved });
             gateResult = parseModelJson(gateRaw);
-        } catch (e) { throw new Error('Gate prompt failure: ' + (e as Error).message); }
+        } catch (e) { throw promptFailure('Gate', e); }
 
         if (!passesGate(gateResult)) {
             await cache.incr(`discarded:${signal.source_id}:${dateStr}`);
@@ -174,7 +179,7 @@ OUT: { "procurement_category": "str", "procurement_timeline": "enum", "buying_st
         try {
             const qualRaw = await callModel({ role: 'qualifier', system: qualSysPrompt, user: qualUserPrompt, orgId, spendKey, tokensSaved });
             qualResult = parseModelJson(qualRaw);
-        } catch (e) { throw new Error('Qualifier prompt failure: ' + (e as Error).message); }
+        } catch (e) { throw promptFailure('Qualifier', e); }
 
         if (!qualResult) throw new Error('Unparseable Qualifier output');
         qualResult = readQualification(qualResult, 'CONSIDERATION');
@@ -228,7 +233,7 @@ OUT: { "company": "Name · Target", "why_now": "Citing multiple sources <2s", "w
         try {
             const writerRaw = await callModel({ role: 'writer', system: writerSysPrompt, user: writerUserPrompt, orgId, spendKey, tokensSaved });
             writerResult = parseModelJson(writerRaw);
-        } catch (e) { throw new Error('Lead Writer prompt failure: ' + (e as Error).message); }
+        } catch (e) { throw promptFailure('Lead Writer', e); }
 
         const intentScore = computeIntentScore(signal.signal_strength_I0, signal.lambda, signal.collected_at, is_triangulated, qualResult.buying_stage);
         const daysOld = Math.max(0, (new Date().getTime() - new Date(signal.collected_at).getTime()) / (1000 * 3600 * 24));
@@ -270,7 +275,7 @@ OUT: { "company": "Name · Target", "why_now": "Citing multiple sources <2s", "w
         });
 
         return { status: 'lead_card_generated', lead_id: leadCard.lead_id };
-    }, { connection, concurrency: 2 });
+    }), { connection, concurrency: 2 });
 
     return { tier1Worker, tier2Worker };
 }

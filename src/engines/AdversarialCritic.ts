@@ -5,15 +5,13 @@ import { Document as LangchainDocument } from "@langchain/core/documents";
 import { jsonToToon } from "../lib/ai/toon";
 import { callModel, parseModelJson } from "../lib/model-api";
 import { TokenTracker } from "../lib/ai/token-tracker";
+import { SpendLimitError } from "../lib/spendLimit";
 
 export class AdversarialCritic {
     private advocateTemplate: string;
     private criticTemplate: string;
-    private spendKeyBase: string;
 
     constructor() {
-        this.spendKeyBase = `gemini_calls:${new Date().toISOString().split('T')[0]}`;
-        
         this.advocateTemplate = `You are the NetJana AI Advocate. 
         Analyze the data in TOON format and extract B2B friction signals.
         
@@ -51,6 +49,8 @@ export class AdversarialCritic {
     public async analyze(text: string, jobId: string, url?: string, organizationId?: string) {
         try {
             console.log(`[AdversarialCritic] Starting logic for job ${jobId}...`);
+            // Built per call so the date is today's; per tenant, like the rest of the pipeline.
+            const spendKey = `gemini_calls:${organizationId || 'default'}:${new Date().toISOString().split('T')[0]}`;
             
             // 1. RAG Retrieve
             const store = new TenantRAGStore(organizationId || 'default');
@@ -72,7 +72,7 @@ export class AdversarialCritic {
                 system: "You are a B2B procurement advocate. Respond in JSON only.",
                 user: advocatePrompt,
                 orgId: organizationId || 'default',
-                spendKey: this.spendKeyBase,
+                spendKey,
                 tokensSaved: advocateTokensSaved
             });
             const proposal = parseModelJson(advocateRaw);
@@ -87,7 +87,7 @@ export class AdversarialCritic {
                 system: "You are a grounding critic. Respond in JSON only.",
                 user: criticPrompt,
                 orgId: organizationId || 'default',
-                spendKey: this.spendKeyBase,
+                spendKey,
                 tokensSaved: criticTokensSaved
             });
             const audit = parseModelJson(criticRaw);
@@ -116,6 +116,8 @@ export class AdversarialCritic {
                 citations: signals.map((s: any) => s.source_citation).filter(Boolean)
             };
         } catch (error) {
+            // Out of budget is not a verdict on the signal: let the job wait.
+            if (error instanceof SpendLimitError) throw error;
             console.error('[AdversarialCritic] Failed:', error);
             DeadLetterQueue.log({
                 timestamp: new Date().toISOString(),
