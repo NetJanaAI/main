@@ -86,31 +86,27 @@ describe('GoogleNewsTrendsService & News Intelligence Pipeline', () => {
             expect(articles[1].sentiment).toBe('NEGATIVE');
         });
 
-        test('6. Falls back to default fallback news on network failure without throwing', async () => {
+        test('6. A failed fetch throws instead of returning invented articles', async () => {
             mockedAxios.get.mockRejectedValueOnce(new Error('Network connection timeout'));
 
-            const articles = await GoogleNewsTrendsService.fetchCompanyNews('Tata Motors', 5);
-            expect(articles.length).toBeGreaterThan(0);
-            expect(articles[0].title).toContain('Tata Motors');
+            await expect(GoogleNewsTrendsService.fetchCompanyNews('Tata Motors', 5))
+                .rejects.toThrow('Network connection timeout');
         });
     });
 
-    describe('Google Trends Synthesis', () => {
-        test('7. Generates 30-day timeline series and momentum metric', async () => {
+    describe('Google Trends topics', () => {
+        test('7. Returns only what Google sent, with no generated interest curve', async () => {
             mockedAxios.get.mockResolvedValueOnce({
-                data: `)]}',\n{"default":{"topics":[{"title":"Infosys","type":"IT services company","mid":"/m/01k8x6"}]}}`
+                data: `)]}',
+{"default":{"topics":[{"title":"Infosys","type":"IT services company","mid":"/m/01k8x6"}]}}`
             });
 
             const trends = await GoogleNewsTrendsService.fetchSearchTrends('Infosys');
 
-            expect(trends.query).toBe('Infosys');
-            expect(trends.dataPoints.length).toBe(30);
-            expect(trends.momentumScore).toBeGreaterThanOrEqual(10);
-            expect(trends.momentumScore).toBeLessThanOrEqual(100);
-            expect(['SPIKING', 'HIGH_MOMENTUM', 'STEADY', 'COOLING']).toContain(trends.velocityLabel);
-            expect(trends.topSearchQueries.length).toBeGreaterThan(0);
-            expect(trends.relatedTopics.length).toBe(1);
-            expect(trends.relatedTopics[0].title).toBe('Infosys');
+            expect(trends).toEqual({
+                query: 'Infosys',
+                relatedTopics: [{ title: 'Infosys', type: 'IT services company', mid: '/m/01k8x6' }]
+            });
         });
     });
 
