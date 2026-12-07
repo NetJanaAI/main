@@ -23,6 +23,7 @@ const WebsiteSignals = lazy(() => import("./pages/app/WebsiteSignals"));
 const EntityIntelligence = lazy(() => import("./pages/app/EntityIntelligence"));
 const KnowledgeBase = lazy(() => import("./pages/app/KnowledgeBase"));
 const CompanyDossier = lazy(() => import("./pages/app/CompanyDossier"));
+const NewsWatch = lazy(() => import("./pages/app/NewsWatch"));
 const CsvIngestion = lazy(() => import("./pages/app/CsvIngestion"));
 const DataWorkbench = lazy(() => import("./pages/app/DataWorkbench"));
 const GroupMap = lazy(() => import("./pages/app/GroupMap"));
@@ -53,6 +54,7 @@ export default function AppRoutes() {
           <Route path="signals" element={page(<Signals />)} />
           <Route path="query" element={page(<Query />)} />
           <Route path="dossier" element={page(<CompanyDossier />)} />
+          <Route path="news" element={page(<NewsWatch />)} />
           <Route path="entities" element={page(<EntityIntelligence />)} />
           <Route path="csv-ingest" element={page(<CsvIngestion />)} />
           <Route path="ingest" element={page(<CsvIngestion />)} />

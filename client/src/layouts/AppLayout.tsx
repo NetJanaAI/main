@@ -19,7 +19,8 @@ import {
   BookOpen,
   Layers,
   UploadCloud,
-  Database
+  Database,
+  Newspaper
 } from "lucide-react";
 import { useState } from "react";
 import { useAppStore } from "../store/appStore";
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { id: 'signals', label: 'Signal Matrix', icon: HeartPulse, path: '/app/signals' },
   { id: 'query', label: 'Intent Matcher', icon: Target, path: '/app/query' },
   { id: 'dossier', label: 'Company Dossier', icon: Layers, path: '/app/dossier' },
+  { id: 'news', label: 'News Watch', icon: Newspaper, path: '/app/news' },
   { id: 'entities', label: 'Entity Intel', icon: Network, path: '/app/entities' },
   { id: 'data', label: 'My Data', icon: Database, path: '/app/data' },
   { id: 'groups', label: 'Companies & Groups', icon: Network, path: '/app/groups' },

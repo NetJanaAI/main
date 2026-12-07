@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { createHash } from 'crypto';
 
 export interface NewsArticle {
     id: string;
@@ -180,7 +181,8 @@ export class GoogleNewsTrendsService {
             const { category, sentiment } = this.classifyArticle(cleanTitle, snippet);
 
             const isoDate = !isNaN(Date.parse(pubDate)) ? new Date(pubDate).toISOString() : new Date().toISOString();
-            const id = `news_${Buffer.from(link || cleanTitle).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}`;
+            // Hashed: every Google News link starts the same way, so a prefix of it is not unique.
+            const id = `news_${createHash('sha1').update(link || cleanTitle).digest('hex').slice(0, 16)}`;
 
             articles.push({
                 id,
