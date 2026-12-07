@@ -15,6 +15,7 @@ import { tenantRlsStatements, TENANT_TABLES } from './db/rlsPolicies';
 import { dlqQueue, tier2Queue } from './queue';
 import crypto from 'crypto';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let dbUnreachableUntil = 0;
 const DB_COOLDOWN_MS = 60000; // 1 minute circuit-breaker cooldown
 
@@ -54,25 +55,32 @@ function normalizeSignal(row: any): any {
 
 export const DeadLetterQueue = {
     log: async (failure: FailedAnalysis) => {
+        // organization_id is a UUID foreign key; callers also pass 'default' or entity ids, which made the insert throw.
+        const ref = failure.organizationId;
+        const orgId = ref && UUID_RE.test(ref) ? ref : null;
+        const metadata = ref && !orgId ? { ...failure.metadata, organization_ref: ref } : failure.metadata;
         try {
             await query(
                 'INSERT INTO dead_letter_queue (url, error, raw_text, llm_response, source_queue, organization_id, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7)',
                 [
-                    failure.url, 
-                    failure.error, 
-                    failure.rawText, 
+                    failure.url,
+                    failure.error,
+                    failure.rawText,
                     failure.llmResponse || null,
                     failure.sourceQueue || null,
-                    failure.organizationId || null,
-                    failure.metadata ? JSON.stringify(failure.metadata) : null
+                    orgId,
+                    metadata ? JSON.stringify(metadata) : null
                 ]
             );
-            // Enqueue for async alerting/processing
-            await dlqQueue.add('alert_failure', failure);
-            
             console.error(`[DLQ] Logged failed analysis for ${failure.url}`);
         } catch (err) {
-            console.error('[DLQ] Postgres + Queue fail to write to dead letter queue:', err);
+            console.error('[DLQ] Postgres fail to write to dead letter queue:', err);
+        }
+        // Alert even when the row could not be stored.
+        try {
+            await dlqQueue.add('alert_failure', failure);
+        } catch (err) {
+            console.error('[DLQ] Failed to enqueue the failure alert:', err);
         }
     },
 
