@@ -20,7 +20,7 @@ import {
   Radio,
   FileCheck
 } from 'lucide-react';
-import { resolveApiUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 interface SourceItem {
   id: string;
@@ -122,8 +122,8 @@ export const KnowledgeBase: React.FC = () => {
     setSourcesLoading(true);
     try {
       const [statsRes, sourcesRes] = await Promise.all([
-        fetch(resolveApiUrl('/api/knowledge/stats')),
-        fetch(resolveApiUrl('/api/knowledge/sources'))
+        authFetch('/api/knowledge/stats'),
+        authFetch('/api/knowledge/sources')
       ]);
 
       if (statsRes.ok) {
@@ -143,7 +143,7 @@ export const KnowledgeBase: React.FC = () => {
 
   const fetchWikiPagesList = useCallback(async () => {
     try {
-      const res = await fetch(resolveApiUrl('/api/wiki'));
+      const res = await authFetch('/api/wiki');
       if (res.ok) {
         const d = await res.json();
         setWikiPagesList(d.pages || []);
@@ -171,7 +171,7 @@ export const KnowledgeBase: React.FC = () => {
     setRagResult(null);
 
     try {
-      const res = await fetch(resolveApiUrl('/api/knowledge/query'), {
+      const res = await authFetch('/api/knowledge/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -204,7 +204,7 @@ export const KnowledgeBase: React.FC = () => {
     setWikiLoading(true);
     setWikiSavedSuccess(false);
     try {
-      const res = await fetch(resolveApiUrl(`/api/wiki/${encodeURIComponent(id.trim())}`));
+      const res = await authFetch(`/api/wiki/${encodeURIComponent(id.trim())}`);
       if (res.ok) {
         const data = await res.json();
         if (data.page) {
@@ -226,7 +226,7 @@ export const KnowledgeBase: React.FC = () => {
       }
 
       // Fetch history
-      const histRes = await fetch(resolveApiUrl(`/api/wiki/${encodeURIComponent(id.trim())}/history`));
+      const histRes = await authFetch(`/api/wiki/${encodeURIComponent(id.trim())}/history`);
       if (histRes.ok) {
         const histData = await histRes.json();
         setWikiRevisions(histData.revisions || []);
@@ -243,7 +243,7 @@ export const KnowledgeBase: React.FC = () => {
     setWikiSaving(true);
     setWikiSavedSuccess(false);
     try {
-      const res = await fetch(resolveApiUrl(`/api/wiki/${encodeURIComponent(wikiEntityId.trim())}`), {
+      const res = await authFetch(`/api/wiki/${encodeURIComponent(wikiEntityId.trim())}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -281,7 +281,7 @@ export const KnowledgeBase: React.FC = () => {
     formData.append('file', uploadFile);
 
     try {
-      const res = await fetch(resolveApiUrl('/api/knowledge/upload'), {
+      const res = await authFetch('/api/knowledge/upload', {
         method: 'POST',
         body: formData
       });
@@ -305,7 +305,7 @@ export const KnowledgeBase: React.FC = () => {
   const handleDeleteSource = async (sourceId: string) => {
     if (!window.confirm(`Purge all vector embeddings for "${sourceId}"?`)) return;
     try {
-      await fetch(resolveApiUrl(`/api/knowledge/sources/${encodeURIComponent(sourceId)}`), {
+      await authFetch(`/api/knowledge/sources/${encodeURIComponent(sourceId)}`, {
         method: 'DELETE'
       });
       fetchSourcesAndStats();

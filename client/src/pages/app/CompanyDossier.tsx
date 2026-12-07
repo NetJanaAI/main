@@ -21,7 +21,7 @@ import {
   Info
 } from 'lucide-react';
 import EntityOrganogram from '../../components/EntityOrganogram';
-import { resolveApiUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 interface NewsArticle {
   id: string;
@@ -110,7 +110,7 @@ export const CompanyDossier: React.FC = () => {
 
       try {
         // 1. Resolve entity first
-        const resolveRes = await fetch(resolveApiUrl('/api/v1/entities/search'), {
+        const resolveRes = await authFetch('/api/v1/entities/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -129,7 +129,7 @@ export const CompanyDossier: React.FC = () => {
         const entityId = entity.entityId;
 
         // 2. Fetch the complete 360° dossier payload
-        const dossierRes = await fetch(resolveApiUrl(`/api/v1/entities/${entityId}/dossier`));
+        const dossierRes = await authFetch(`/api/v1/entities/${entityId}/dossier`);
         const dossierData = await dossierRes.json();
 
         if (!dossierRes.ok) {
@@ -196,8 +196,8 @@ export const CompanyDossier: React.FC = () => {
     setIndexSuccessMsg(null);
 
     try {
-      const res = await fetch(
-        resolveApiUrl(`/api/v1/entities/${dossier.entity.entityId}/news/index`),
+      const res = await authFetch(
+        `/api/v1/entities/${dossier.entity.entityId}/news/index`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

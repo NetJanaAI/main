@@ -15,7 +15,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { resolveApiUrl } from '../../lib/api';
+import { authFetch } from '../../lib/api';
 
 type IngestType = 'company' | 'employee' | 'unified';
 
@@ -107,7 +107,7 @@ export default function CsvIngestion() {
       const formData = new FormData();
       formData.append('file', selectedFile);
 
-      const res = await fetch(resolveApiUrl('/api/v1/ingest/csv/preview'), {
+      const res = await authFetch('/api/v1/ingest/csv/preview', {
         method: 'POST',
         body: formData
       });
@@ -134,7 +134,15 @@ export default function CsvIngestion() {
   };
 
   const handleDownloadTemplate = (type: IngestType) => {
-    window.open(resolveApiUrl(`/api/v1/ingest/csv/template/${type}`), '_blank');
+    void authFetch(`/api/v1/ingest/csv/template/${type}`).then(async (res) => {
+      if (!res.ok) return;
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `netjana-${type}-template.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    });
   };
 
   const handleExecuteIngest = async () => {
@@ -149,7 +157,7 @@ export default function CsvIngestion() {
       formData.append('indexVector', String(indexVector));
       formData.append('mapping', JSON.stringify(columnMapping));
 
-      const res = await fetch(resolveApiUrl('/api/v1/ingest/csv/process'), {
+      const res = await authFetch('/api/v1/ingest/csv/process', {
         method: 'POST',
         body: formData
       });
