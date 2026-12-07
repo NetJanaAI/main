@@ -72,6 +72,7 @@ export function setupTier3Worker(io?: Server | null): Worker {
                 organizationId: org_id,
                 sourceQueue: TIER3_QUEUE_NAME,
                 metadata: {
+                    signal,
                     signal_id: signal?.signal_id,
                     critic_summary: result.intentSummary,
                     friction_score: result.frictionScore,
@@ -90,7 +91,7 @@ export function setupTier3Worker(io?: Server | null): Worker {
                 rawText: rawText.substring(0, 500),
                 organizationId: org_id,
                 sourceQueue: TIER3_QUEUE_NAME,
-                metadata: { signal_id: signal?.signal_id, job_id: job.id },
+                metadata: { signal, signal_id: signal?.signal_id, job_id: job.id },
             });
 
             throw err; // BullMQ will retry per queue config
