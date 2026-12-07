@@ -41,7 +41,8 @@ export function setupTier3Worker(io?: Server | null): Worker {
             );
 
             // Critic accepted the signal — re-promote to Tier 2 for Lead Writer
-            if (result.complianceVerified || result.frictionScore > 40) {
+            // A high score on a signal the critic could not verify is not enough.
+            if (result.complianceVerified) {
                 console.log(`[Tier3Worker] Signal ${signal?.signal_id} validated by critic (score: ${result.frictionScore}). Re-routing to Tier 2.`);
 
                 await tier2Queue.add('enriched_signal', {

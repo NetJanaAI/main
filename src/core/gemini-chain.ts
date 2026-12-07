@@ -4,6 +4,7 @@ import { cache } from '../lib/cache';
 import { Server } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
 import { emitLeadCard } from './lead-emitter';
+import { passesGate, readQualification, textOr } from './model-answers';
 import { KnowledgeGraphService } from './knowledge-graph';
 import { resolveEntitySafe } from './entity-resolver';
 import { safeQueueIndiaMARTLead } from './collectors/indiamart-dedup';
@@ -144,7 +145,7 @@ OUT: { "is_buyer": bool, "confidence": num, "valid": bool, "reason": "str" }
             gateResult = parseModelJson(gateRaw);
         } catch (e) { throw new Error('Gate prompt failure: ' + (e as Error).message); }
 
-        if (!gateResult || !gateResult.is_buyer) {
+        if (!passesGate(gateResult)) {
             await cache.incr(`discarded:${signal.source_id}:${dateStr}`);
             return { status: 'discarded' };
         }
@@ -176,6 +177,7 @@ OUT: { "procurement_category": "str", "procurement_timeline": "enum", "buying_st
         } catch (e) { throw new Error('Qualifier prompt failure: ' + (e as Error).message); }
 
         if (!qualResult) throw new Error('Unparseable Qualifier output');
+        qualResult = readQualification(qualResult, 'CONSIDERATION');
 
         if (qualResult.confidence === 'LOW' && !enriched) {
             await tier3Queue.add('enrichment_pool', { ...job.data, org_id: orgId });
@@ -251,10 +253,10 @@ OUT: { "company": "Name · Target", "why_now": "Citing multiple sources <2s", "w
             // C-04: corroborated tracks triangulation status
             corroborated: is_triangulated,
             signal_count: 1,
-            card_company: writerResult?.company || `${signal.company_name_clean} · ${signal.geo_state} · ${signal.sector_inferred}`,
-            card_why_now: writerResult?.why_now || `Qualified TIER_2 signal from ${signal.source_id}.`,
-            card_what_they_need: writerResult?.what_they_need || qualResult.procurement_category,
-            card_do_this: writerResult?.do_this || `Investigate ${signal.source_id} lead.`,
+            card_company: textOr(writerResult?.company, `${signal.company_name_clean} · ${signal.geo_state} · ${signal.sector_inferred}`),
+            card_why_now: textOr(writerResult?.why_now, `Qualified TIER_2 signal from ${signal.source_id}.`),
+            card_what_they_need: textOr(writerResult?.what_they_need, qualResult.procurement_category),
+            card_do_this: textOr(writerResult?.do_this, `Investigate ${signal.source_id} lead.`),
             created_at: new Date().toISOString(),
             feedback_status: null,
             feedback_at: null
