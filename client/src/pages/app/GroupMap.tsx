@@ -6,6 +6,7 @@ interface Company {
   contacts: number; departments: Record<string, number>;
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const input = 'bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white';
 
 export default function GroupMap() {
@@ -77,7 +78,7 @@ export default function GroupMap() {
           <span className="min-w-0 w-56 truncate font-bold text-white">{c.name}</span>
           <span className="h-2 rounded bg-[#00ffca]/60" style={{ width: `${((totals.get(c.id) ?? 0) / largest) * 35}%` }} />
           <span className="text-white/60 whitespace-nowrap">
-            {totals.get(c.id) ?? 0} contacts{kids.length > 0 && ` · ${c.contacts} here · ${children.get(c.id)!.length} subsidiaries`}
+            {count(totals.get(c.id) ?? 0, 'contact', 'contacts')}{kids.length > 0 && ` · ${c.contacts} here · ${count(children.get(c.id)!.length, 'subsidiary', 'subsidiaries')}`}
           </span>
         </button>
         {kids.length > 0 && <ul className="ml-4 mt-1 space-y-1 border-l border-white/15 pl-4">{kids.map(node)}</ul>}
