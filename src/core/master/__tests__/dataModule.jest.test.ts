@@ -1,0 +1,124 @@
+// Runs the importer and the filter compiler against a real Postgres (PGlite, in process).
+import { PGlite } from '@electric-sql/pglite';
+import { createMasterSchema } from '../../../lib/db/masterSchema';
+import { importContacts, Query, wouldLoop } from '../importer';
+import { arrangeContacts, compileFilter, FilterError, Group, listFields, searchContacts } from '../filters';
+import { parseRow } from '../rows';
+
+const ORG = '11111111-1111-1111-1111-111111111111';
+const OTHER = '22222222-2222-2222-2222-222222222222';
+
+jest.setTimeout(60_000);
+
+let pg: PGlite;
+const query: Query = (sql, params) => pg.query(sql, params as any[]) as Promise<{ rows: any[] }>;
+const all = (...rules: Group['rules']): Group => ({ op: 'and', rules });
+const names = async (filter?: Group, org = ORG) => (await searchContacts(query, org, filter)).rows.map((r) => r.full_name).sort();
+
+const FILE: Record<string, string>[] = [
+    { Name: 'Asha Rao', Email: 'Asha@TataSteel.example', Company: 'Tata Steel', Group: 'Tata', Department: 'Procurement', City: 'Pune', 'Annual Budget': '500', 'Aadhaar No': '1234' },
+    { Name: 'Bharat Shah', Email: 'bharat@tatamotors.example', Company: 'Tata Motors', Group: 'Tata', Department: 'IT', City: 'Mumbai', 'Annual Budget': 'unknown' },
+    { Name: 'Chitra Iyer', Email: 'chitra@acme.example', Company: 'Acme', Department: 'Procurement', City: 'Pune', 'Annual Budget': '90' },
+    { Name: 'test', Email: 'x@acme.example' },
+    { Name: 'No Contact', Company: 'Acme' },
+    { Name: 'Shared Box', Email: 'info@acme.example', Company: 'Acme' },
+];
+
+beforeAll(async () => {
+    pg = new PGlite();
+    await pg.exec(`CREATE TABLE tenants (id UUID PRIMARY KEY); INSERT INTO tenants VALUES ('${ORG}'), ('${OTHER}');`);
+    await pg.exec('BEGIN');
+    await createMasterSchema((sql) => pg.exec(sql));
+    await createMasterSchema((sql) => pg.exec(sql)); // running it again must be harmless
+    await pg.exec('COMMIT');
+});
+afterAll(async () => { await pg.close(); });
+
+describe('upload', () => {
+    it('cleans, links companies to their group and sets aside bad rows', async () => {
+        const report = await importContacts(query, ORG, FILE, 'file.csv');
+        expect(report).toMatchObject({
+            rows: 6, inserted: 4, rejected: 2, needsReview: 1,
+            reasons: { missing_or_placeholder_name: 1, no_email_or_linkedin: 1 },
+            skippedColumns: ['aadhaar_no'],
+        });
+        expect(report.customColumns).toEqual(['annual_budget']);
+        const [asha] = (await searchContacts(query, ORG, all({ field: 'email', operator: 'eq', value: 'asha@tatasteel.example' }))).rows;
+        expect(asha).toMatchObject({ company: 'Tata Steel', group: 'Tata', custom: { annual_budget: '500' } });
+        const stored = await query("SELECT raw_payload::text AS raw FROM quarantine_employees UNION ALL SELECT custom_attributes::text FROM master_employees");
+        expect(stored.rows.map((r) => r.raw).join()).not.toContain('1234');
+    });
+
+    it('uploading the same file again adds nothing', async () => {
+        const report = await importContacts(query, ORG, FILE, 'file.csv');
+        expect(report).toMatchObject({ inserted: 0, updated: 0, companiesCreated: 0 });
+    });
+
+    it('fills a gap but never overwrites a value on record', async () => {
+        const report = await importContacts(query, ORG, [
+            { Name: 'Asha Rao', Email: 'asha@tatasteel.example', Department: 'Finance', Phone: '+91 98765 43210' },
+        ], 'second.csv');
+        expect(report.updated).toBe(1);
+        const [asha] = (await searchContacts(query, ORG, all({ field: 'full_name', operator: 'contains', value: 'asha' }))).rows;
+        expect(asha).toMatchObject({ department: 'Procurement', phone: '+91 98765 43210' });
+    });
+
+    it('sends a row that points at two different people to review', async () => {
+        await importContacts(query, ORG, [{ Name: 'Dev', LinkedIn: 'https://linkedin.com/in/dev', Company: 'Acme' }], 'a.csv');
+        const report = await importContacts(query, ORG, [
+            { Name: 'Mixed', Email: 'chitra@acme.example', LinkedIn: 'https://linkedin.com/in/dev' },
+        ], 'b.csv');
+        expect(report).toMatchObject({ inserted: 0, updated: 0, reasons: { conflicting_identity: 1 } });
+    });
+
+    it('does not treat a column named like an object method as a known field', () => {
+        const result = parseRow({ Name: 'Eve', Email: 'eve@acme.example', constructor: 'x' });
+        expect('contact' in result && result.contact.custom).toEqual({ constructor: 'x' });
+    });
+});
+
+describe('filters', () => {
+    it('combines rules, custom columns and numbers', async () => {
+        expect(await names(all({ field: 'department', operator: 'eq', value: 'procurement' }, { field: 'location', operator: 'eq', value: 'pune' })))
+            .toEqual(['Asha Rao', 'Chitra Iyer']);
+        // "unknown" is not a number: it does not match and does not break the query.
+        expect(await names(all({ field: 'custom:annual_budget', operator: 'gte', value: 100 }))).toEqual(['Asha Rao']);
+        expect(await names({ op: 'or', rules: [{ field: 'group', operator: 'eq', value: 'tata' }, { field: 'full_name', operator: 'eq', value: 'chitra iyer' }] }))
+            .toEqual(['Asha Rao', 'Bharat Shah', 'Chitra Iyer']);
+    });
+
+    it('arranges the matches by any field', async () => {
+        expect(await arrangeContacts(query, ORG, undefined, 'group')).toEqual([
+            { key: 'Acme', count: 3 }, { key: 'Tata', count: 2 },
+        ]);
+    });
+
+    it('lists uploaded columns as filter fields', async () => {
+        expect((await listFields(query, ORG)).map((f) => f.key)).toContain('custom:annual_budget');
+    });
+
+    it('treats % in a search value as text', async () => {
+        expect(await names(all({ field: 'full_name', operator: 'contains', value: '%' }))).toEqual([]);
+    });
+
+    it('never puts a field name into the SQL, and refuses unknown ones', () => {
+        const params: unknown[] = [];
+        const sql = compileFilter(all({ field: "custom:x'); DROP TABLE companies;--", operator: 'eq', value: 'y' }), params);
+        expect(sql).not.toContain('DROP');
+        for (const field of ['e.email) OR (1=1', 'toString', '__proto__']) {
+            expect(() => compileFilter(all({ field, operator: 'eq', value: 'y' }), [])).toThrow(FilterError);
+        }
+    });
+
+    it('shows another tenant nothing', async () => {
+        expect(await names(undefined, OTHER)).toEqual([]);
+    });
+});
+
+describe('group links', () => {
+    it('detects a loop', () => {
+        const parents = new Map([['b', 'a'], ['c', 'b'], ['a', null]]);
+        expect(wouldLoop(parents, 'a', 'c')).toBe(true);
+        expect(wouldLoop(parents, 'c', 'a')).toBe(false);
+    });
+});

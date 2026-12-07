@@ -108,6 +108,13 @@ const statements = [
         created_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`,
+    // A company named in a file (often a parent) may have no website.
+    `ALTER TABLE companies ALTER COLUMN domain DROP NOT NULL`,
+    `ALTER TABLE companies ADD COLUMN IF NOT EXISTS parent_company_id UUID`,
+    `ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_parent_fk`,
+    `ALTER TABLE companies ADD CONSTRAINT companies_parent_fk
+        FOREIGN KEY (organization_id, parent_company_id) REFERENCES companies (organization_id, id)`,
+    `CREATE INDEX IF NOT EXISTS idx_companies_parent ON companies (organization_id, parent_company_id)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_master_employees_email ON master_employees (organization_id, email) WHERE email IS NOT NULL`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_master_employees_linkedin ON master_employees (organization_id, linkedin_url) WHERE linkedin_url IS NOT NULL`,
     `CREATE INDEX IF NOT EXISTS idx_master_employees_company ON master_employees (organization_id, company_id)`,
