@@ -291,7 +291,8 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             [cin, canonicalName]
         );
         // Deterministic entity ID: CIN if valid, otherwise clean name sha256 hash
-        const cleanName = canonicalName.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        // Keeps letters of every script, or all non-Latin names would hash to one entity.
+        const cleanName = canonicalName.toUpperCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
         const entityId: string = known.rows[0]?.entity_id || cin || `COMP_${crypto.createHash('sha256').update(cleanName).digest('hex').slice(0, 16)}`;
 
         // Empty cells are left out, so a later file cannot blank what an earlier one filled.
@@ -307,6 +308,16 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             website: row.website || undefined,
             phone: row.companyPhone || undefined,
         };
+
+        // Another spelling of a company already in this workspace goes to that node, not a second one.
+        const sameEntity = await queryWithOrg(
+            `UPDATE graph_nodes SET data = COALESCE(data, '{}'::jsonb) || $1::jsonb
+             WHERE id = (SELECT id FROM graph_nodes WHERE type = 'ORG' AND organization_id = $2::uuid AND data->>'entityId' = $3 LIMIT 1)
+             RETURNING id`,
+            [JSON.stringify(data), orgId, entityId],
+            orgId
+        );
+        if (sameEntity.rows[0]) return { entityId, nodeId: sameEntity.rows[0].id, isNew: false };
 
         const res = await queryWithOrg(
             `INSERT INTO graph_nodes (type, label, data, organization_id)

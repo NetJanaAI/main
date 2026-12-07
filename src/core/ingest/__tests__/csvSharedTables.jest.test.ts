@@ -60,3 +60,20 @@ describe('CSV upload and the shared company directory', () => {
         expect((await CsvIngestionService.ingestCsv(csv, { type: 'company' })).errorCount).toBe(1);
     });
 });
+
+describe('one graph node per company', () => {
+    const orgLabels = async (tenant: string) =>
+        (await pg.query<any>("SELECT label FROM graph_nodes WHERE type = 'ORG' AND organization_id = $1::uuid ORDER BY 1", [tenant])).rows.map((r) => r.label);
+
+    it('merges two spellings that resolve to the same entity', async () => {
+        const tenant = '22222222-2222-2222-2222-222222222222';
+        await CsvIngestionService.ingestCsv('canonicalName\n"Acme Steel"\n"ACME STEEL"', { type: 'company', orgId: tenant });
+        expect(await orgLabels(tenant)).toEqual(['Acme Steel']);
+    });
+
+    it('keeps different companies apart when their names have no Latin letters', async () => {
+        const tenant = '33333333-3333-3333-3333-333333333333';
+        await CsvIngestionService.ingestCsv('canonicalName\n"टाटा"\n"रिलायंस"', { type: 'company', orgId: tenant });
+        expect(await orgLabels(tenant)).toHaveLength(2);
+    });
+});
