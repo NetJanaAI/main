@@ -124,6 +124,23 @@ describe('re-uploads, failed rows and search records', () => {
         expect((await nodes(tenant, 'ORG'))[0].data).toMatchObject({ authorizedCapital: 0, paidUpCapital: 500 });
     });
 
+    it('names the saved employer in search records when a later file omits it', async () => {
+        const tenant = 'b0000000-0000-0000-0000-000000000001';
+        await upload(tenant, 'employee', 'name,companyName\nAsha,Saved Co');
+        indexed.length = 0;
+        await upload(tenant, 'employee', 'name,department\nAsha,Tech\nBala,Tech', true);
+        // Bala was never given a company, so the placeholder must not be indexed as one.
+        expect(indexed.map((d) => d.metadata.company_name)).toEqual(['Saved Co', undefined]);
+        expect(indexed[0].content).toContain('Company: Saved Co');
+    });
+
+    it('treats composed and decomposed accents as one company', async () => {
+        const tenant = 'b0000000-0000-0000-0000-000000000002';
+        const name = 'Société Générale';
+        await upload(tenant, 'company', `canonicalName\n${name.normalize('NFC')}\n${name.normalize('NFD')}`);
+        expect(await nodes(tenant, 'ORG')).toHaveLength(1);
+    });
+
     it('names the company in search records for rows that use the fallback columns', async () => {
         const tenant = '99999999-9999-9999-9999-999999999999';
         indexed.length = 0;

@@ -170,7 +170,7 @@ export class CsvIngestionService {
             const mappedRow: Record<string, string> = {};
             for (const [csvKey, val] of Object.entries(rawRow)) {
                 const targetKey = mapping[csvKey] || csvKey;
-                mappedRow[targetKey] = (val || '').trim();
+                mappedRow[targetKey] = (val || '').trim().normalize('NFC');
             }
 
             try {
@@ -207,7 +207,7 @@ Website: ${mappedRow.website || 'N/A'} | Phone: ${mappedRow.phone || 'N/A'}`;
                     successCount++;
 
                     if (options.indexVector) {
-                        const employerName = mappedRow.companyName || mappedRow.company;
+                        const employerName = res.company;
                         const content = `[EXECUTIVE CONTACT: ${mappedRow.name}]
 Title: ${mappedRow.designation || 'N/A'} | Dept: ${mappedRow.department || 'N/A'}
 Company: ${employerName || 'N/A'} (CIN: ${mappedRow.cin || 'N/A'})
@@ -344,7 +344,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
     /**
      * Upsert an employee contact and link it to the employer, inside the importing workspace.
      */
-    private static async ingestEmployeeRecord(row: Record<string, string>, orgId: string): Promise<{ contactId: string; createdCompany: boolean }> {
+    private static async ingestEmployeeRecord(row: Record<string, string>, orgId: string): Promise<{ contactId: string; createdCompany: boolean; company?: string }> {
         const name = row.name;
         if (!name) {
             throw new Error('Missing employee name');
@@ -361,7 +361,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         // Defaults filled in for a new record must not overwrite what an earlier file saved.
         const hasCompany = Boolean(row.companyName || row.company);
         const defaulted = [...(row.designation ? [] : ['designation']), ...(hasCompany ? [] : ['companyName', 'employerEntityId'])];
-        let result = { contactId: '', createdCompany: false };
+        let result: { contactId: string; createdCompany: boolean; company?: string } = { contactId: '', createdCompany: false };
 
         // One transaction, so a row reported as failed leaves nothing behind.
         await withOrgTransaction(orgId, async (tx) => {
@@ -421,7 +421,9 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
                 );
             }
 
-            result = { contactId, createdCompany: employer.isNew };
+            // The saved employer, which a file without a company column leaves in place.
+            const company = employee.company === 'Unknown Organisation' ? undefined : employee.company;
+            result = { contactId, createdCompany: employer.isNew, company };
         });
 
         return result;
