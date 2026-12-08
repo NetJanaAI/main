@@ -51,7 +51,7 @@ export class KnowledgeGraphService {
                     -- Start with the Org node
                     SELECT id, type, label, 0 as depth
                     FROM graph_nodes
-                    WHERE type = 'ORG' AND label = $1 AND organization_id = $2::uuid
+                    WHERE type = 'ORG' AND (label = $1 OR data->'aliases' ? $1) AND organization_id = $2::uuid
                     
                     UNION ALL
                     

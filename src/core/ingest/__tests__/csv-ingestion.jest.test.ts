@@ -5,6 +5,7 @@ const TENANT = '11111111-1111-1111-1111-111111111111';
 
 jest.mock('../../../lib/database', () => ({
     queryWithOrg: jest.fn(async () => ({ rows: [{ id: 'node_1', inserted: true }] })),
+    withOrgTransaction: jest.fn(async (_org: string, fn: any) => fn({ query: async () => ({ rows: [{ id: 'node_1', inserted: true }] }) })),
     query: jest.fn(async (sql: string, params: any[]) => {
         if (sql.includes('SELECT entity_id FROM canonical_entity_cache')) {
             // Return found for existing test CIN
