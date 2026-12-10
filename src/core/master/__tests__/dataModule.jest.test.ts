@@ -43,6 +43,38 @@ describe('upload', () => {
         expect(ordinary.filter(isSensitiveColumn)).toEqual([]);
     });
 
+    it.each([
+        ['email', ['Email ID', 'E-mail ID', 'EmailID', 'E-Mail', 'Mail ID', 'Official Email', 'Official Email ID', 'Work Email ID']],
+        ['phone', ['Mobile No.', 'Mobile Number', 'Phone No', 'Contact No']],
+        ['linkedin_url', ['LinkedIn Profile URL', 'LinkedIn ID', 'Linked In']],
+    ])('recognises common headers for %s', (field, headers) => {
+        const value = field === 'email' ? 'asha@acme.example' : field === 'phone' ? '9820011223' : 'https://linkedin.com/in/asha';
+        const missed = headers.filter((header) => {
+            const result = parseRow({ Name: 'Asha', Email: field === 'email' ? '' : 'a@acme.example', [header]: value });
+            return !('contact' in result) || !result.contact[field as 'email' | 'phone' | 'linkedin_url'];
+        });
+        expect(missed).toEqual([]);
+    });
+
+    it.each(['asha-rao', '123456789'])('keeps a bare LinkedIn ID (%s) as an extra column', (id) => {
+        const result = parseRow({ Name: 'Asha', Email: 'asha@acme.example', 'LinkedIn ID': id });
+        expect(result).toMatchObject({ contact: { linkedin_url: null, custom: { linkedin_id: id } } });
+    });
+
+    it.each([
+        ['email', 'Official Email', 'N.A.', 'Email', 'asha@acme.example', 'asha@acme.example'],
+        ['phone', 'Contact No', 'ext 4', 'Phone', '9820011223', '9820011223'],
+        ['linkedin_url', 'Linked In', 'yes', 'LinkedIn', 'https://linkedin.com/in/asha', 'https://www.linkedin.com/in/asha'],
+    ])('uses the usable column for %s when an earlier one is not', (field, first, bad, second, good, stored) => {
+        const result = parseRow({ Name: 'Asha', ...(field !== 'email' && { Email: 'a@acme.example' }), [first]: bad, [second]: good });
+        expect(result).toMatchObject({ contact: { [field]: stored } });
+    });
+
+    it('keeps a second column for the same field as an extra column', () => {
+        const result = parseRow({ Name: 'Asha', Email: 'asha@acme.example', 'Official Email': 'a.rao@acme.example' });
+        expect(result).toMatchObject({ contact: { email: 'asha@acme.example', custom: { official_email: 'a.rao@acme.example' } } });
+    });
+
     it('cleans, links companies to their group and sets aside bad rows', async () => {
         const report = await importContacts(query, ORG, FILE, 'file.csv');
         expect(report).toMatchObject({

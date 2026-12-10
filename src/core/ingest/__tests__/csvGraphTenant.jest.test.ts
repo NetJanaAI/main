@@ -9,6 +9,7 @@ const query = jest.fn(async (sql: string) => {
 jest.mock('../../../lib/database', () => ({
     query: (...a: any[]) => (query as any)(...a),
     queryWithOrg: (...a: any[]) => (queryWithOrg as any)(...a),
+    withOrgTransaction: (org: string, fn: any) => fn({ query: (sql: string, params: any[]) => (queryWithOrg as any)(sql, params, org) }),
 }));
 
 import { CsvIngestionService } from '../csv-ingestion-service';
