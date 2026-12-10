@@ -89,6 +89,15 @@ export default function DataWorkbench() {
     URL.revokeObjectURL(url);
   });
 
+  const [sent, setSent] = useState('');
+  const send = () => run(async () => {
+    setSent('');
+    const res = await authFetch('/api/v1/data/push', { method: 'POST', body: JSON.stringify({ filter: applied }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Sending failed');
+    setSent(`Sent ${data.sent} of ${data.matched}: ${data.created} new, ${data.filled} filled in, ${data.unchanged} already there, ${data.doNotContact} on do-not-contact.`);
+  });
+
   const saveView = () => run(async () => {
     await api.post('/api/v1/data/views', { name: viewName, filter: complete(filter) });
     setViewName('');
@@ -192,8 +201,12 @@ export default function DataWorkbench() {
       <section className={box}>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xs font-bold text-white">{total} contacts</h2>
-          <button type="button" className={button} disabled={busy || !total} onClick={() => void download()}>Download CSV</button>
+          <div className="flex gap-2">
+            <button type="button" className={button} disabled={busy || !total} onClick={() => void send()}>Send to CraftMyFunnel</button>
+            <button type="button" className={button} disabled={busy || !total} onClick={() => void download()}>Download CSV</button>
+          </div>
         </div>
+        {sent && <p role="status" className="text-xs text-[#00ffca] mb-3">{sent}</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="text-white/40">

@@ -10,6 +10,10 @@ import { importContacts, Query } from '../core/master/importer';
 import { arrangeContacts, FilterError, Group, listFields, searchContacts, compileFilter } from '../core/master/filters';
 import { MAX_ROWS } from '../core/master/rows';
 import { listCompanies, setParent } from '../core/master/groups';
+import { MAX_PUSH, PushError, pushContacts } from '../core/master/cmfContactPush';
+import { collectMany, normalizeDomain } from '../signals/website/collector';
+import { getConfirmed, saveObservations, signalsForDomains } from '../signals/website/store';
+import { domainLimitFor, trackedDomains } from '../signals/website/refresh';
 
 const router = Router();
 router.use(requireTenant);
@@ -76,6 +80,65 @@ router.post('/search', async (req: TenantRequest, res) => {
     }
 });
 
+export const MAX_SIGNAL_DOMAINS = 200;
+// Reading a site takes up to ~4 fetches of 8s each; 8 sites read side by side keep one request
+// well under the caller's 60s limit. The rest come back as skipped for the next request.
+export const MAX_COLLECT_PER_REQUEST = 8;
+const SignalsBody = z.object({
+    domains: z.array(z.string().min(1).max(253)).min(1).max(MAX_SIGNAL_DOMAINS),
+    collect: z.boolean().optional(),
+    target_roles: z.array(z.string().min(1).max(60)).max(10).optional(),
+});
+
+// What the tenant's confirmed website signals say about these companies (CraftMyFunnel scores ICP fit
+// with them). With collect, companies not checked yet are read now, within the plan's company limit;
+// the rest come back with no signals.
+router.post('/signals', async (req: TenantRequest, res) => {
+    try {
+        const { domains, collect, target_roles } = SignalsBody.parse(req.body);
+        const orgId = req.organizationId!;
+        const wanted = [...new Set(domains.map((d) => normalizeDomain(d)).filter((d): d is string => !!d))];
+        let known = await signalsForDomains(orgId, wanted);
+        let collected = 0;
+        let skipped = 0;
+        const failed: { domain: string; reason: string }[] = [];
+
+        const confirmed = await getConfirmed(orgId);
+        if (collect && confirmed.length) {
+            const unchecked = wanted.filter((d) => !known.has(d));
+            const tracked = new Set(await trackedDomains(orgId));
+            const room = Math.max(0, domainLimitFor(req.tenantTier) - tracked.size);
+            // Companies already tracked don't count against the plan's limit; new ones do.
+            const chosen: string[] = [];
+            let newOnes = 0;
+            for (const d of unchecked) {
+                if (chosen.length >= MAX_COLLECT_PER_REQUEST) break;
+                if (tracked.has(d)) chosen.push(d);
+                else if (newOnes < room) { chosen.push(d); newOnes++; }
+            }
+            skipped = unchecked.length - chosen.length;
+            if (chosen.length) {
+                const results = await collectMany(chosen, { confirmed: new Set(confirmed), targetRoles: target_roles }, chosen.length);
+                for (const r of results) {
+                    if (r.ok) { await saveObservations(orgId, r.domain, r.observations); collected++; }
+                    else failed.push({ domain: r.domain, reason: r.reason ?? 'Could not be read' });
+                }
+                if (collected) known = await signalsForDomains(orgId, wanted);
+            }
+        }
+
+        return res.json({
+            confirmed,
+            collected,
+            skipped,
+            failed,
+            companies: wanted.map((domain) => ({ domain, signals: known.get(domain) ?? [] })),
+        });
+    } catch (error) {
+        return handle(res, 'Website signals', error);
+    }
+});
+
 router.post('/export', async (req: TenantRequest, res) => {
     try {
         const { filter } = FilterBody.parse(req.body);
@@ -92,6 +155,22 @@ router.post('/export', async (req: TenantRequest, res) => {
         return res.send(lines.join('\r\n'));
     } catch (error) {
         return handle(res, 'Export', error);
+    }
+});
+
+// Contacts still waiting for a human look stay here unless they are asked for.
+router.post('/push', async (req: TenantRequest, res) => {
+    try {
+        const { filter, includeNeedsReview } = FilterBody.extend({ includeNeedsReview: z.boolean().optional() }).parse(req.body);
+        const orgId = req.organizationId!;
+        const { total, rows } = await inTenant(orgId, (q) => searchContacts(q, orgId, filter as Group | undefined, 0, MAX_ROWS));
+        const chosen = includeNeedsReview ? rows : rows.filter((r) => r.review_status === 'auto_approved');
+        if (!chosen.length) return res.status(400).json({ error: 'No approved contacts match.' });
+        if (chosen.length > MAX_PUSH) return res.status(400).json({ error: `Narrow the list: at most ${MAX_PUSH} contacts can be sent at once.` });
+        return res.json({ matched: total, ...(await pushContacts(orgId, chosen)) });
+    } catch (error) {
+        if (error instanceof PushError) return res.status(502).json({ error: error.message });
+        return handle(res, 'Sending to CraftMyFunnel', error);
     }
 });
 

@@ -18,7 +18,7 @@ function validateEnv() {
     // Strict unless NODE_ENV is development or test, so an unset NODE_ENV cannot run on dev fallbacks.
     const isProduction = !devFallbacksAllowed();
 
-    if (!process.env.GOOGLE_API_KEY && !process.env.OLLAMA_HOST) missing.push('GOOGLE_API_KEY or OLLAMA_HOST');
+    if (!process.env.GOOGLE_API_KEY && !process.env.OLLAMA_HOST && !process.env.LITELLM_API_BASE) missing.push('GOOGLE_API_KEY, OLLAMA_HOST or LITELLM_API_BASE');
     if (!process.env.DATABASE_URL) missing.push('DATABASE_URL');
     if (!process.env.CLERK_SECRET_KEY) missing.push('CLERK_SECRET_KEY');
     if (!process.env.REDIS_URL && !process.env.REDIS_HOST) missing.push('REDIS_URL or REDIS_HOST');
@@ -289,7 +289,9 @@ app.use(helmet({
     contentSecurityPolicy: {
         directives: {
             ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-            "script-src": ["'self'", "'unsafe-inline'", "https://clerk.netjana.ai", "https://*.clerk.accounts.dev"],
+            // challenges.cloudflare.com serves the CAPTCHA on Clerk's sign-up form
+            "script-src": ["'self'", "'unsafe-inline'", "https://clerk.netjana.ai", "https://*.clerk.accounts.dev", "https://challenges.cloudflare.com"],
+            "frame-src": ["'self'", "https://challenges.cloudflare.com"],
             "connect-src": ["'self'", "https://clerk.netjana.ai", "https://*.clerk.accounts.dev", "wss://*.clerk.accounts.dev", ...devConnectSources],
             "img-src": ["'self'", "data:", "https://img.clerk.com"],
             "worker-src": ["'self'", "blob:"]

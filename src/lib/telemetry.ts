@@ -61,7 +61,7 @@ export function healthView(health: { status: string; timestamp: string }, author
 
 export async function getSystemHealth() {
     const isProduction = process.env.NODE_ENV === 'production';
-    const modelProvider = process.env.GOOGLE_API_KEY ? 'google-gemini' : process.env.OLLAMA_HOST ? 'ollama' : 'demo-fallback';
+    const modelProvider = process.env.GOOGLE_API_KEY ? 'google-gemini' : process.env.OLLAMA_HOST ? 'ollama' : process.env.LITELLM_API_BASE ? 'litellm' : 'demo-fallback';
     const health: { status: string; timestamp: string; mode: any; checks: any[] } = {
         status: 'UP',
         timestamp: new Date().toISOString(),
@@ -147,6 +147,8 @@ export async function getSystemHealth() {
         }
     } else if (process.env.GOOGLE_API_KEY) {
         health.checks.push({ component: 'Model Provider', status: 'OK', provider: 'google-gemini', probe: 'configured' });
+    } else if (process.env.LITELLM_API_BASE) {
+        health.checks.push({ component: 'Model Provider', status: 'OK', provider: 'litellm', probe: 'configured' });
     } else {
         const status = isProduction ? 'FAIL' : 'SKIPPED';
         if (isProduction) {
