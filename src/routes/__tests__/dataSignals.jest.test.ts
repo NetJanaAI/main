@@ -39,6 +39,7 @@ describe('POST /api/v1/data/signals', () => {
             confirmed: ['running_ads'],
             collected: 0,
             skipped: 0,
+            failed: [],
             companies: [{ domain: 'acme.com', signals: [seen] }, { domain: 'new.io', signals: [] }],
         });
     });
@@ -49,11 +50,23 @@ describe('POST /api/v1/data/signals', () => {
         collectMany.mockResolvedValue([{ domain: 'acme.com', ok: true, observations: [] }, { domain: 'new.io', ok: true, observations: [{ key: 'running_ads' }] }]);
         const r = await call({ domains: ['acme.com', 'new.io', 'third.io'], collect: true, target_roles: ['Sales'] });
         // acme.com is tracked already; the plan allows 2 companies, so one new one fits.
-        expect(collectMany).toHaveBeenCalledWith(['acme.com', 'new.io'], { confirmed: new Set(['running_ads']), targetRoles: ['Sales'] });
+        expect(collectMany).toHaveBeenCalledWith(['acme.com', 'new.io'], { confirmed: new Set(['running_ads']), targetRoles: ['Sales'] }, 2);
         expect(store.saveObservations).toHaveBeenCalledTimes(2);
         const body = r.json.mock.calls[0][0];
         expect(body.collected).toBe(2);
         expect(body.skipped).toBe(1);
+        delete process.env.WEBSITE_SIGNALS_DOMAIN_LIMITS;
+    });
+
+    it('reads at most 8 sites per request and reports the ones that failed', async () => {
+        process.env.WEBSITE_SIGNALS_DOMAIN_LIMITS = JSON.stringify({ free: 1000 });
+        store.signalsForDomains.mockResolvedValue(new Map());
+        collectMany.mockImplementation(async (domains: string[]) => domains.map((domain, i) => (i === 0 ? { domain, ok: false, reason: 'Homepage returned HTTP 500' } : { domain, ok: true, observations: [] })));
+        const domains = Array.from({ length: 20 }, (_, i) => `site${i}.com`);
+        const r = await call({ domains, collect: true });
+        expect(collectMany.mock.calls[0][0]).toEqual(domains.slice(0, 8));
+        const body = r.json.mock.calls[0][0];
+        expect(body).toMatchObject({ collected: 7, skipped: 12, failed: [{ domain: 'site0.com', reason: 'Homepage returned HTTP 500' }] });
         delete process.env.WEBSITE_SIGNALS_DOMAIN_LIMITS;
     });
 

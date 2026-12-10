@@ -81,6 +81,9 @@ router.post('/search', async (req: TenantRequest, res) => {
 });
 
 export const MAX_SIGNAL_DOMAINS = 200;
+// Reading a site takes up to ~4 fetches of 8s each; 8 sites read side by side keep one request
+// well under the caller's 60s limit. The rest come back as skipped for the next request.
+export const MAX_COLLECT_PER_REQUEST = 8;
 const SignalsBody = z.object({
     domains: z.array(z.string().min(1).max(253)).min(1).max(MAX_SIGNAL_DOMAINS),
     collect: z.boolean().optional(),
@@ -98,24 +101,27 @@ router.post('/signals', async (req: TenantRequest, res) => {
         let known = await signalsForDomains(orgId, wanted);
         let collected = 0;
         let skipped = 0;
+        const failed: { domain: string; reason: string }[] = [];
 
         const confirmed = await getConfirmed(orgId);
         if (collect && confirmed.length) {
             const unchecked = wanted.filter((d) => !known.has(d));
             const tracked = new Set(await trackedDomains(orgId));
             const room = Math.max(0, domainLimitFor(req.tenantTier) - tracked.size);
-            // Companies already tracked cost nothing; new ones count against the plan's limit.
+            // Companies already tracked don't count against the plan's limit; new ones do.
             const chosen: string[] = [];
             let newOnes = 0;
             for (const d of unchecked) {
+                if (chosen.length >= MAX_COLLECT_PER_REQUEST) break;
                 if (tracked.has(d)) chosen.push(d);
                 else if (newOnes < room) { chosen.push(d); newOnes++; }
             }
             skipped = unchecked.length - chosen.length;
             if (chosen.length) {
-                const results = await collectMany(chosen, { confirmed: new Set(confirmed), targetRoles: target_roles });
+                const results = await collectMany(chosen, { confirmed: new Set(confirmed), targetRoles: target_roles }, chosen.length);
                 for (const r of results) {
                     if (r.ok) { await saveObservations(orgId, r.domain, r.observations); collected++; }
+                    else failed.push({ domain: r.domain, reason: r.reason ?? 'Could not be read' });
                 }
                 if (collected) known = await signalsForDomains(orgId, wanted);
             }
@@ -125,6 +131,7 @@ router.post('/signals', async (req: TenantRequest, res) => {
             confirmed,
             collected,
             skipped,
+            failed,
             companies: wanted.map((domain) => ({ domain, signals: known.get(domain) ?? [] })),
         });
     } catch (error) {
