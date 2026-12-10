@@ -11,6 +11,9 @@ import { arrangeContacts, FilterError, Group, listFields, searchContacts, compil
 import { MAX_ROWS } from '../core/master/rows';
 import { listCompanies, setParent } from '../core/master/groups';
 import { MAX_PUSH, PushError, pushContacts } from '../core/master/cmfContactPush';
+import { collectMany, normalizeDomain } from '../signals/website/collector';
+import { getConfirmed, saveObservations, signalsForDomains } from '../signals/website/store';
+import { domainLimitFor, trackedDomains } from '../signals/website/refresh';
 
 const router = Router();
 router.use(requireTenant);
@@ -74,6 +77,58 @@ router.post('/search', async (req: TenantRequest, res) => {
         })));
     } catch (error) {
         return handle(res, 'Search', error);
+    }
+});
+
+export const MAX_SIGNAL_DOMAINS = 200;
+const SignalsBody = z.object({
+    domains: z.array(z.string().min(1).max(253)).min(1).max(MAX_SIGNAL_DOMAINS),
+    collect: z.boolean().optional(),
+    target_roles: z.array(z.string().min(1).max(60)).max(10).optional(),
+});
+
+// What the tenant's confirmed website signals say about these companies (CraftMyFunnel scores ICP fit
+// with them). With collect, companies not checked yet are read now, within the plan's company limit;
+// the rest come back with no signals.
+router.post('/signals', async (req: TenantRequest, res) => {
+    try {
+        const { domains, collect, target_roles } = SignalsBody.parse(req.body);
+        const orgId = req.organizationId!;
+        const wanted = [...new Set(domains.map((d) => normalizeDomain(d)).filter((d): d is string => !!d))];
+        let known = await signalsForDomains(orgId, wanted);
+        let collected = 0;
+        let skipped = 0;
+
+        const confirmed = await getConfirmed(orgId);
+        if (collect && confirmed.length) {
+            const unchecked = wanted.filter((d) => !known.has(d));
+            const tracked = new Set(await trackedDomains(orgId));
+            const room = Math.max(0, domainLimitFor(req.tenantTier) - tracked.size);
+            // Companies already tracked cost nothing; new ones count against the plan's limit.
+            const chosen: string[] = [];
+            let newOnes = 0;
+            for (const d of unchecked) {
+                if (tracked.has(d)) chosen.push(d);
+                else if (newOnes < room) { chosen.push(d); newOnes++; }
+            }
+            skipped = unchecked.length - chosen.length;
+            if (chosen.length) {
+                const results = await collectMany(chosen, { confirmed: new Set(confirmed), targetRoles: target_roles });
+                for (const r of results) {
+                    if (r.ok) { await saveObservations(orgId, r.domain, r.observations); collected++; }
+                }
+                if (collected) known = await signalsForDomains(orgId, wanted);
+            }
+        }
+
+        return res.json({
+            confirmed,
+            collected,
+            skipped,
+            companies: wanted.map((domain) => ({ domain, signals: known.get(domain) ?? [] })),
+        });
+    } catch (error) {
+        return handle(res, 'Website signals', error);
     }
 });
 
