@@ -39,6 +39,7 @@ describe('POST /api/v1/data/signals', () => {
             confirmed: ['running_ads'],
             collected: 0,
             skipped: 0,
+            skipped_domains: [],
             failed: [],
             companies: [{ domain: 'acme.com', signals: [seen] }, { domain: 'new.io', signals: [] }],
         });
@@ -66,7 +67,7 @@ describe('POST /api/v1/data/signals', () => {
         const r = await call({ domains, collect: true });
         expect(collectMany.mock.calls[0][0]).toEqual(domains.slice(0, 8));
         const body = r.json.mock.calls[0][0];
-        expect(body).toMatchObject({ collected: 7, skipped: 12, failed: [{ domain: 'site0.com', reason: 'Homepage returned HTTP 500' }] });
+        expect(body).toMatchObject({ collected: 7, skipped: 12, skipped_domains: domains.slice(8), failed: [{ domain: 'site0.com', reason: 'Homepage returned HTTP 500' }] });
         delete process.env.WEBSITE_SIGNALS_DOMAIN_LIMITS;
     });
 

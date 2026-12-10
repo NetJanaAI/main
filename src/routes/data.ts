@@ -101,6 +101,7 @@ router.post('/signals', async (req: TenantRequest, res) => {
         let known = await signalsForDomains(orgId, wanted);
         let collected = 0;
         let skipped = 0;
+        let skippedDomains: string[] = [];
         const failed: { domain: string; reason: string }[] = [];
 
         const confirmed = await getConfirmed(orgId);
@@ -116,7 +117,8 @@ router.post('/signals', async (req: TenantRequest, res) => {
                 if (tracked.has(d)) chosen.push(d);
                 else if (newOnes < room) { chosen.push(d); newOnes++; }
             }
-            skipped = unchecked.length - chosen.length;
+            skippedDomains = unchecked.filter((d) => !chosen.includes(d));
+            skipped = skippedDomains.length;
             if (chosen.length) {
                 const results = await collectMany(chosen, { confirmed: new Set(confirmed), targetRoles: target_roles }, chosen.length);
                 for (const r of results) {
@@ -131,6 +133,8 @@ router.post('/signals', async (req: TenantRequest, res) => {
             confirmed,
             collected,
             skipped,
+            // Not read this time (batch or plan limit): the caller asks again for these.
+            skipped_domains: skippedDomains,
             failed,
             companies: wanted.map((domain) => ({ domain, signals: known.get(domain) ?? [] })),
         });
