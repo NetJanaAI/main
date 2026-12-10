@@ -1,0 +1,25 @@
+# LiteLLM config for the Oracle VM: DeepSeek answers the model name the app asks for.
+# The name stays gemini-2.0-flash because that is the default in src/lib/model-api.ts.
+model_list:
+  - model_name: gemini-2.0-flash
+    litellm_params:
+      model: deepseek/deepseek-flash
+      api_key: "os.environ/DEEPSEEK_API_KEY"
+      rpm: 100
+      # Thinking is on by default and would use up the small token limits of the app's roles.
+      extra_body:
+        thinking:
+          type: disabled
+
+router_settings:
+  allowed_fails: 2
+  cooldown_time: 30
+
+general_settings:
+  master_key: "os.environ/LITELLM_MASTER_KEY"
+
+litellm_settings:
+  cache: true
+  cache_params:
+    type: redis
+    url: "os.environ/REDIS_URL"
