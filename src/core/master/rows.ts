@@ -29,7 +29,7 @@ const HEADERS = new Map<string, string>(Object.entries({
 }));
 
 // Job titles arrive under several headers; keep them under one custom field so a search finds them all.
-const CUSTOM_ALIASES = new Map([['title', 'job_title'], ['designation', 'job_title'], ['position', 'job_title']]);
+const CUSTOM_ALIASES = new Map([['title', 'job_title'], ['designation', 'job_title'], ['position', 'job_title'], ['jobtitle', 'job_title']]);
 
 export interface Contact {
     full_name: string;
