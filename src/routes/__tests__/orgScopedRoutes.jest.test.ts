@@ -1,11 +1,28 @@
-// These routes serve one signed-in organisation, so every statement must carry its ID for row level
+// These files serve one organisation at a time, so every statement must carry its ID for row level
 // security. A plain query() would silently return nothing once the app stops logging in as the owner.
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
 
-const SCOPED = ['campaigns', 'dlq', 'knowledge', 'leads', 'schedules', 'wiki'];
+const SCOPED = [
+    'routes/campaigns', 'routes/dlq', 'routes/knowledge', 'routes/leads', 'routes/schedules', 'routes/wiki',
+    'core/CraftMyFunnelPusher', 'core/compliance/AuditTrail', 'core/lead-emitter', 'core/router',
+    'core/rag/RAGAuditLog', 'core/rag/RAGQueryEngine', 'core/rag/TenantRAGStore', 'lib/ai/token-tracker',
+    'standalone/services/CampaignROIAggregator', 'standalone/services/ShareService',
+    'workers/influenceMapWorker', 'workers/scrapeWorker',
+];
 
 it.each(SCOPED)('%s runs no query without an organisation', (name) => {
-    const source = fs.readFileSync(path.join(__dirname, '..', `${name}.ts`), 'utf8');
-    expect(source.match(/\bdb\.query\(|(?<![.\w])query\(|\bpool\.(query|connect)\(/g)).toBeNull();
+    const file = path.join(__dirname, '..', '..', `${name}.ts`);
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const unscoped: string[] = [];
+    const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) && /^(query|db\.query|pool\.(query|connect))$/.test(node.expression.getText(source))) {
+            // system_canaries is a process heartbeat with no tenant column.
+            if (!node.getText(source).includes('INSERT INTO system_canaries')) unscoped.push(node.getText(source).slice(0, 80));
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(unscoped).toEqual([]);
 });

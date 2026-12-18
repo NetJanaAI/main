@@ -11,7 +11,7 @@ const redis = {
 const query = jest.fn();
 
 jest.mock('../../lib/redis', () => ({ getSharedRedisClient: () => redis }));
-jest.mock('../../lib/database', () => ({ query: (...a: any[]) => query(...a) }));
+jest.mock('../../lib/database', () => ({ queryWithOrg: (...a: any[]) => query(...a) }));
 jest.mock('../../lib/secrets', () => ({ getHmacSecret: () => 'secret' }));
 jest.mock('../../lib/ai/SovereignFirewall', () => ({
     SovereignFirewall: jest.fn().mockImplementation(() => ({ maskData: async (s: string) => s })),

@@ -1,7 +1,7 @@
 import { Worker, Job } from 'bullmq';
 import { chromium } from 'playwright';
 import { connection } from '../lib/queue';
-import { query } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { TenantRAGStore } from '../core/rag/TenantRAGStore';
 import { calculateInfluenceScore, calculateAlphaScore, InfluenceMap } from '../core/signals/influenceScorer';
 import { humanizeScrolling, humanizeMouse, randomizedDwell } from '../stealth/humanize';
@@ -18,7 +18,7 @@ export async function startInfluenceWorker(io: Server) {
 
         try {
             // Fetch lead details for search terms
-            const leadRes = await query("SELECT domain, friction_score FROM scrape_results WHERE job_id = $1", [leadId]);
+            const leadRes = await queryWithOrg("SELECT domain, friction_score FROM scrape_results WHERE job_id = $1", [leadId], organizationId);
             if (leadRes.rows.length === 0) return;
             const companyName = leadRes.rows[0].domain.split('.')[0];
             const baseFriction = parseFloat(leadRes.rows[0].friction_score);
@@ -54,14 +54,14 @@ export async function startInfluenceWorker(io: Server) {
             await ragStore.upsert('influence', leadId, JSON.stringify(finalMap), { leadId, type: 'influence_map' });
 
             // Store in Postgres
-            await query(
+            await queryWithOrg(
                 "INSERT INTO lead_influence_data (lead_id, organization_id, influence_map) VALUES ($1, $2, $3)",
-                [leadId, organizationId, finalMap]
+                [leadId, organizationId, finalMap], organizationId
             );
             
-            await query(
+            await queryWithOrg(
                 "UPDATE scrape_results SET influence_score = $1, alpha_score = $2, influence_enriched_at = NOW() WHERE job_id = $3",
-                [influenceScore, alphaScore, leadId]
+                [influenceScore, alphaScore, leadId], organizationId
             );
 
             // Notify UI

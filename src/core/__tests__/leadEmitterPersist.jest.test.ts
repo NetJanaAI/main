@@ -5,7 +5,7 @@ const pipeline = { zadd: jest.fn().mockReturnThis(), setex: jest.fn().mockReturn
 const covoPush = jest.fn().mockResolvedValue(undefined);
 const cmfPush = jest.fn().mockResolvedValue(undefined);
 
-jest.mock('../../lib/database', () => ({ db: { query: (...a: any[]) => dbQuery(...a) } }));
+jest.mock('../../lib/database', () => ({ queryWithOrg: (...a: any[]) => dbQuery(...a) }));
 jest.mock('../../lib/redis', () => ({ getSharedRedisClient: () => ({ pipeline: () => pipeline }) }));
 jest.mock('../rag/TenantRAGStore', () => ({ TenantRAGStore: jest.fn().mockImplementation(() => ({ upsert })) }));
 jest.mock('../CovospanPusher', () => ({ CovospanPusher: { push: (...a: any[]) => covoPush(...a) } }));

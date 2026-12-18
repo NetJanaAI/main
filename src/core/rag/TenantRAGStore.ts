@@ -3,7 +3,7 @@ import { Document } from "@langchain/core/documents";
 import { RAGAuditLog } from "./RAGAuditLog";
 import { AuditTrail } from "../compliance/AuditTrail";
 import { ComplianceMatrix, ComplianceRegion } from "../compliance/ComplianceMatrix";
-import { query, pool } from "../../lib/database";
+import { pool, queryWithOrg } from "../../lib/database";
 import { ChunkingPipeline } from "./ChunkingPipeline";
 import { setBounded } from '../../lib/boundedMap';
 
@@ -247,7 +247,7 @@ export class TenantRAGStore {
                         updated_at = NOW();
                 `;
 
-                await query(upsertSql, [
+                await queryWithOrg(upsertSql, [
                     this.organizationId,
                     resolvedEntityId,
                     docType,
@@ -257,7 +257,7 @@ export class TenantRAGStore {
                     contentHash,
                     JSON.stringify({ ...metadata, ns, docId }),
                     vectorString
-                ]);
+                ], this.organizationId);
 
                 return true;
             } catch (dbError: any) {
@@ -358,7 +358,7 @@ export class TenantRAGStore {
                 sql += ` ORDER BY embedding <=> $1::vector ASC LIMIT $${paramIndex}`;
                 params.push(k);
 
-                const res = await query(sql, params);
+                const res = await queryWithOrg(sql, params, this.organizationId);
                 if (res.rows.length > 0) {
                     return res.rows.map(row => new Document({
                         pageContent: row.content,
@@ -419,10 +419,10 @@ export class TenantRAGStore {
 
         if (pool && process.env.RAG_USE_PGVECTOR !== 'false') {
             try {
-                await query(
+                await queryWithOrg(
                     `DELETE FROM rag_embeddings 
                      WHERE org_id = $1 AND doc_type = $2 AND (source_id = $3 OR entity_id = $3)`,
-                    [this.organizationId, docType, docId]
+                    [this.organizationId, docType, docId], this.organizationId
                 );
             } catch (e: any) {
                 console.warn('[TenantRAGStore] DB delete failed:', e.message);
@@ -435,10 +435,10 @@ export class TenantRAGStore {
     async clearJobData(jobId: string) {
         if (pool && process.env.RAG_USE_PGVECTOR !== 'false') {
             try {
-                await query(
+                await queryWithOrg(
                     `DELETE FROM rag_embeddings 
                      WHERE org_id = $1 AND (source_id = $2 OR metadata->>'jobId' = $2 OR metadata->>'docId' = $2)`,
-                    [this.organizationId, jobId]
+                    [this.organizationId, jobId], this.organizationId
                 );
             } catch (e: any) {
                 console.warn('[TenantRAGStore] DB clearJobData failed:', e.message);
@@ -462,7 +462,7 @@ export class TenantRAGStore {
     async clearStore() {
         if (pool && process.env.RAG_USE_PGVECTOR !== 'false') {
             try {
-                await query(`DELETE FROM rag_embeddings WHERE org_id = $1`, [this.organizationId]);
+                await queryWithOrg(`DELETE FROM rag_embeddings WHERE org_id = $1`, [this.organizationId], this.organizationId);
             } catch (e: any) {
                 console.warn('[TenantRAGStore] DB clear failed:', e.message);
             }
@@ -495,12 +495,12 @@ export class TenantRAGStore {
 
         if (pool && process.env.RAG_USE_PGVECTOR !== 'false') {
             try {
-                const res = await query(
+                const res = await queryWithOrg(
                     `SELECT doc_type, COUNT(*) as count 
                      FROM rag_embeddings 
                      WHERE org_id = $1 
                      GROUP BY doc_type`,
-                    [this.organizationId]
+                    [this.organizationId], this.organizationId
                 );
                 for (const row of res.rows) {
                     stats[row.doc_type] = parseInt(row.count, 10) || 0;

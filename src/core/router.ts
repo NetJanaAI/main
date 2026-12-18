@@ -26,10 +26,10 @@ async function isSourceEnabled(orgId: string, sourceId: string): Promise<boolean
     if (cached) {
         enabledSources = JSON.parse(cached);
     } else {
-        const { db } = await import('../lib/database');
-        const results = await db.query(
+        const { queryWithOrg } = await import('../lib/database');
+        const results = await queryWithOrg(
             `SELECT source_id, is_enabled FROM source_configs WHERE org_id = $1`,
-            [orgId]
+            [orgId], orgId
         );
         enabledSources = enabledSourcesFrom(results.rows);
         await redis.setex(cacheKey, 3600, JSON.stringify(enabledSources));

@@ -1,4 +1,4 @@
-import { query } from '../../lib/database';
+import { queryWithOrg } from '../../lib/database';
 
 export interface CampaignROIStats {
     campaignName: string;
@@ -21,22 +21,22 @@ export interface CampaignROIStats {
 export class CampaignROIAggregator {
     static async getStats(campaignId: string, organizationId: string, avgDealSize: number = 0): Promise<CampaignROIStats> {
         // 1. Campaign Metadata
-        const campaignRes = await query(
+        const campaignRes = await queryWithOrg(
             "SELECT domain as name, created_at, notes FROM campaigns WHERE id = $1 AND organization_id = $2",
-            [campaignId, organizationId]
+            [campaignId, organizationId], organizationId
         );
         if (campaignRes.rows.length === 0) throw new Error("Campaign not found");
         const campaign = campaignRes.rows[0];
 
         // 2. Aggregate Lead Metrics
-        const leadStats = await query(
+        const leadStats = await queryWithOrg(
             `SELECT 
                 COUNT(*) as total,
                 COUNT(*) FILTER (WHERE state = 'CONTACTED') as contacted,
                 COUNT(*) FILTER (WHERE state = 'CONVERTED') as converted
              FROM campaigns 
              WHERE id = $1 AND organization_id = $2`,
-            [campaignId, organizationId]
+            [campaignId, organizationId], organizationId
         );
         const { total, contacted, converted } = leadStats.rows[0];
         const conversionRate = contacted > 0 ? (converted / contacted) * 100 : 0;
@@ -52,17 +52,17 @@ export class CampaignROIAggregator {
         const estimatedPipelineValue = contacted * avgDealSize;
 
         // 4. Top Leads by Alpha Score
-        const topLeadsRes = await query(
+        const topLeadsRes = await queryWithOrg(
             `SELECT domain, alpha_score, signal_captured_at, friction_score
              FROM scrape_results 
              WHERE organization_id = $1 
              ORDER BY alpha_score DESC LIMIT 10`,
-            [organizationId]
+            [organizationId], organizationId
         );
 
         // 5. Baseline Signal Effectiveness
         // Now fully dynamic: Grouping by source and computing conversion rates
-        const effectivenessRes = await query(`
+        const effectivenessRes = await queryWithOrg(`
             SELECT 
                 source_id as type,
                 ROUND((COUNT(*) FILTER (WHERE feedback_status = 'CONVERTED')::numeric / GREATEST(COUNT(*), 1)::numeric) * 100, 1) as rate
@@ -71,7 +71,7 @@ export class CampaignROIAggregator {
             GROUP BY source_id
             ORDER BY rate DESC
             LIMIT 5
-        `, [organizationId]);
+        `, [organizationId], organizationId);
         
         let signalEffectiveness = effectivenessRes.rows;
         

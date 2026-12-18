@@ -1,4 +1,4 @@
-import { db } from '../../lib/database';
+import { queryWithOrg } from '../../lib/database';
 import { getHmacSecret } from '../../lib/secrets';
 import crypto from 'crypto';
 
@@ -26,9 +26,9 @@ export class AuditTrail {
             .digest('hex');
 
         try {
-            await db.query(
+            await queryWithOrg(
                 'INSERT INTO audit_logs (id, actor_id, organization_id, action, resource, metadata, signature, timestamp) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-                [crypto.randomUUID(), event.actorId, event.organizationId, event.action, event.resource, event.metadata, signature, timestamp]
+                [crypto.randomUUID(), event.actorId, event.organizationId, event.action, event.resource, event.metadata, signature, timestamp], event.organizationId
             );
         } catch (e: any) {
             console.error('[AuditTrail] Failed to log event:', e.message);

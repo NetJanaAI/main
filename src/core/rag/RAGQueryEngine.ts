@@ -1,6 +1,6 @@
 import { TenantRAGStore, RAGQueryOptions } from './TenantRAGStore';
 import { callModel } from '../../lib/model-api';
-import { query } from '../../lib/database';
+import { queryWithOrg } from '../../lib/database';
 
 export interface RAGSourceItem {
     id: string;
@@ -49,12 +49,12 @@ export class RAGQueryEngine {
         let wikiContext = '';
         if (entityId) {
             try {
-                const wikiRes = await query(
+                const wikiRes = await queryWithOrg(
                     `SELECT title, body_md, version, updated_at 
                      FROM wiki_pages 
                      WHERE org_id = $1 AND entity_id = $2 AND is_published = TRUE 
                      LIMIT 1`,
-                    [orgId, entityId]
+                    [orgId, entityId], orgId
                 );
                 if (wikiRes.rows.length > 0) {
                     const wp = wikiRes.rows[0];
