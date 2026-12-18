@@ -1,8 +1,9 @@
 /**
  * The app against a real Postgres, logged in the way production should be: an owner for table
  * changes, `netjana_app` for requests and `netjana_system` for cross-organisation work.
- * Skipped unless RLS_TEST_ADMIN_URL points at a throwaway server's superuser, for example
- * postgres://postgres:secret@127.0.0.1:54329/postgres. It drops and recreates `netjana_rls_test`.
+ * Skipped unless RLS_TEST_ADMIN_URL points at the superuser of a throwaway server on this computer,
+ * for example postgres://postgres:secret@127.0.0.1:54329/postgres. It drops and recreates the
+ * `netjana_rls_test` database and the three roles. pgvector search is not covered.
  */
 import fs from 'fs';
 import os from 'os';
@@ -17,6 +18,13 @@ const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
 const DB = 'netjana_rls_test';
 
+// The jobs run inside a queue worker; keep hold of the function so the test can call it.
+let mockJob: (job: unknown) => Promise<unknown>;
+jest.mock('bullmq', () => ({
+    Worker: jest.fn((_name: string, processor: typeof mockJob) => { mockJob = processor; return { on: () => undefined }; }),
+    Queue: jest.fn(() => ({ add: jest.fn(), upsertJobScheduler: jest.fn() })),
+}));
+jest.mock('node-cron', () => ({ validate: () => true, schedule: () => ({ stop: () => undefined }) }));
 jest.mock('axios', () => ({ post: jest.fn().mockResolvedValue({ data: {} }), get: jest.fn().mockResolvedValue({ data: {} }) }));
 jest.mock('../queue', () => {
     const q = { add: jest.fn(), getJob: jest.fn(), getJobCounts: jest.fn().mockResolvedValue({}) };
@@ -40,7 +48,7 @@ jest.mock('ioredis', () => {
 
 suite('app logins against a real Postgres', () => {
     jest.setTimeout(120_000);
-    const denied: string[] = [];
+    const dbErrors: string[] = [];
     let db: typeof import('../database');
     let dir: string;
 
@@ -63,6 +71,10 @@ suite('app logins against a real Postgres', () => {
     const rows = async (sql: string, params: unknown[] = []) => (await db.queryAsSystem(sql, params)).rows;
 
     beforeAll(async () => {
+        // The role names match production's, so dropping them on a real server would break it.
+        if (!['127.0.0.1', 'localhost'].includes(new URL(ADMIN_URL!).hostname)) {
+            throw new Error('RLS_TEST_ADMIN_URL must point at a server on this computer.');
+        }
         const inDb = new URL(ADMIN_URL!);
         inDb.pathname = `/${DB}`;
         await run(ADMIN_URL!, `DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`,
@@ -91,7 +103,11 @@ suite('app logins against a real Postgres', () => {
         for (const level of ['log', 'info', 'warn', 'error'] as const) {
             jest.spyOn(console, level).mockImplementation((...args: unknown[]) => {
                 const line = args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
-                if (/permission denied|row-level security/i.test(line)) denied.push(line);
+                // Several paths catch database errors and carry on, so every one is collected.
+                // This local server has no pgvector, so the embedding column is expected to be missing.
+                if (/Query error|permission denied|row-level security/i.test(line) && !/column "embedding"/.test(line)) {
+                    dbErrors.push(line);
+                }
             });
         }
 
@@ -139,7 +155,7 @@ suite('app logins against a real Postgres', () => {
         expect((await db.query(count)).rows[0].n).toBe(0);
         await expect(db.queryWithOrg(`INSERT INTO campaigns (domain, organization_id) VALUES ('x', $1)`, [A], B))
             .rejects.toThrow(/row-level security/);
-        denied.length = 0;
+        dbErrors.length = 0; // the refusal above was on purpose
     });
 
     it('records, lists and clears failed jobs', async () => {
@@ -256,16 +272,53 @@ suite('app logins against a real Postgres', () => {
         expect((await db.queryWithOrg(count, [], B)).rows[0].n).toBe(0);
     });
 
+    it('runs the background jobs that span organisations', async () => {
+        await rows(`UPDATE scrape_results SET base_score = 90, decay_status = 'Hot',
+            signal_captured_at = NOW() - INTERVAL '60 days'`);
+        const { startDecayRescoreWorker } = require('../../workers/decayRescoreWorker');
+        await startDecayRescoreWorker({ to: () => ({ emit: () => undefined }), emit: () => undefined });
+        await mockJob({});
+        expect(await rows(`SELECT count(*)::int AS n FROM scrape_results WHERE decay_status <> 'Hot'`))
+            .toEqual([{ n: 2 }]);
+
+        const scheduler = require('../scheduler');
+        await scheduler.bootstrapSchedules();
+        expect(scheduler.listSchedules()).toHaveLength(1);
+
+        await rows(`INSERT INTO watch_profiles (org_id, keywords) VALUES ($1, '["x"]'), ($2, '["y"]')`, [A, B]);
+        const { WatchProfileMatcher } = require('../../core/tender-watch/matcher');
+        expect(await WatchProfileMatcher.getActiveProfiles()).toHaveLength(2);
+
+        const post = require('axios').post as jest.Mock;
+        process.env.SLACK_WEBHOOK_URL = 'http://slack.invalid';
+        post.mockClear();
+        const { SignalDroughtMonitor } = require('../canary');
+        await SignalDroughtMonitor.checkDrought();
+        delete process.env.SLACK_WEBHOOK_URL;
+        expect(post).not.toHaveBeenCalled(); // it saw the lead card, so there is no drought
+    });
+
+    it('keeps the search index table to its organisation', async () => {
+        await db.queryWithOrg(`INSERT INTO rag_embeddings (org_id, doc_type, content, content_hash, metadata)
+            VALUES ($1, 'note', 'text', 'h', '{}')`, [A], A);
+        const count = `SELECT count(*)::int AS n FROM rag_embeddings WHERE content_hash = 'h'`;
+        expect((await db.queryWithOrg(count, [], A)).rows[0].n).toBe(1);
+        expect((await db.queryWithOrg(count, [], B)).rows[0].n).toBe(0);
+    });
+
     it('purges old data and a whole organisation as the system role', async () => {
         const { VanishProtocol } = require('../../core/rag/VanishProtocol');
         await rows(`UPDATE scrape_results SET timestamp = NOW() - INTERVAL '900 days' WHERE job_id = 'aaaaaaaa-0000-0000-0000-000000000001'`);
         await VanishProtocol.executeVanishSweep(30);
-        expect(await rows('SELECT count(*)::int AS n FROM archived_scrape_results')).toEqual([{ n: 1 }]);
+        // The decay job already copied this signal to the archive; the sweep must still remove it.
+        const old = 'aaaaaaaa-0000-0000-0000-000000000001';
+        expect(await rows('SELECT job_id FROM scrape_results WHERE job_id = $1', [old])).toEqual([]);
+        expect(await rows('SELECT job_id FROM archived_scrape_results WHERE job_id = $1', [old])).toHaveLength(1);
         await VanishProtocol.purge(A);
         expect(await rows('SELECT count(*)::int AS n FROM lead_cards')).toEqual([{ n: 0 }]);
     });
 
-    it('was never refused by a permission or a row rule', () => {
-        expect(denied).toEqual([]);
+    it('had no database error anywhere along the way', () => {
+        expect(dbErrors).toEqual([]);
     });
 });

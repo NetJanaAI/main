@@ -11,7 +11,7 @@ A connection with no tenant context sees nothing. The same SQL is exercised by
 ## Testing with the real logins
 `src/lib/__tests__/appLogin.db.jest.test.ts` runs the app against a real Postgres with the owner,
 app and system logins, using the grant statements below. It is skipped unless `RLS_TEST_ADMIN_URL`
-points at the superuser of a throwaway server; it drops and recreates the `netjana_rls_test` database
+points at the superuser of a throwaway server on this computer; it drops and recreates the `netjana_rls_test` database
 and the three roles, so never point it at a server that holds real data.
 
 ## The system role (required before deploying)
@@ -59,21 +59,8 @@ In development and test, system work falls back to `DATABASE_URL`.
 ## Turning on FORCE
 `RLS_FORCE=true` makes `initDb` run `FORCE ROW LEVEL SECURITY` (default is `NO FORCE`, so deploying this change
 alone does not change what existing code can read). Before enabling it, every query on a tenant table must go
-through `queryWithOrg`, `withOrgTransaction` or `queryAsSystem`. Direct `query`/`db.query` calls on tenant tables
-(found by grep at the time of writing) are:
-
-| File | Calls |
-|---|---|
-| src/core/rag/VanishProtocol.ts | 19 |
-| src/routes/admin.ts | 5 |
-| src/lib/DeadLetterQueue.ts | 4 |
-| src/routes/dlq.ts | 3 |
-| src/dispatcher.ts | 3 |
-| src/routes/leads.ts, enterprise.ts, src/lib/scheduler.ts | 2 each |
-| influenceMapWorker, ShareService, campaigns, analytics, ingestAuth, mcp/index, SovereignFirewall, tender-watch/matcher, TenantRAGStore, outreach, entity-resolver | 1 each |
-
-Re-run the grep, convert these (tenant-scoped routes to `queryWithOrg`, cross-tenant workers to `queryAsSystem`),
-then enable `RLS_FORCE` in staging first.
+through `queryWithOrg`, `withOrgTransaction` or `queryAsSystem`. The database test above exercises the
+main paths with the production logins.
 
 ## Not covered
 `org_registry`, `entity_merge_log` and `canonical_entity_cache` are shared reference data with no tenant column. `org_registry` and `entity_merge_log` carry an `app_shared_access` policy for `netjana_app` only.

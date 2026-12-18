@@ -51,6 +51,7 @@ export class VanishProtocol {
                     await client.query(`
                         INSERT INTO archived_scrape_results
                         SELECT *, NOW(), 'Vanish Protocol Purge' FROM scrape_results WHERE job_id = $1
+                        ON CONFLICT DO NOTHING
                     `, [lead.job_id]);
                     await client.query('DELETE FROM scrape_results WHERE job_id = $1', [lead.job_id]);
                 });
