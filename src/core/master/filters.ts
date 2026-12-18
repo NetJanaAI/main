@@ -40,7 +40,7 @@ type Bind = (value: unknown) => string;
 
 function fieldExpression(field: string, bind: Bind): { sql: string; type: Type | 'custom' } {
     // A "Job Title" column is stored as `jobtitle`, so a job title search reads both.
-    if (field === 'custom:job_title') {
+    if (field === 'custom:job_title' || field === 'custom:jobtitle') {
         return { sql: `COALESCE(e.custom_attributes ->> ${bind('job_title')}::text, e.custom_attributes ->> ${bind('jobtitle')}::text)`, type: 'custom' };
     }
     if (field.startsWith('custom:')) return { sql: `(e.custom_attributes ->> ${bind(field.slice(7))}::text)`, type: 'custom' };

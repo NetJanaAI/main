@@ -19,3 +19,9 @@ test('a new upload stores a Jobtitle column as job_title', () => {
     const row = parseRow({ Name: 'Asha Rao', Email: 'asha@example.com', Jobtitle: 'Head of Operations' });
     expect(JSON.stringify(row)).toContain('"job_title":"Head of Operations"');
 });
+
+test('a filter on the old jobtitle key still finds newer job_title rows', () => {
+    const params: unknown[] = [];
+    compileFilter({ op: 'and', rules: [{ field: 'custom:jobtitle', operator: 'contains', value: 'head' }] }, params);
+    expect(params).toEqual(['job_title', 'jobtitle', '%head%']);
+});
