@@ -1,7 +1,7 @@
 const dbQuery = jest.fn();
 const queueAdd = jest.fn();
 const tier2Add = jest.fn();
-jest.mock('../database', () => ({ query: (...a: unknown[]) => dbQuery(...a) }));
+jest.mock('../database', () => ({ queryWithOrg: (...a: unknown[]) => dbQuery(...a), queryAsSystem: (...a: unknown[]) => dbQuery(...a) }));
 jest.mock('../queue', () => ({ dlqQueue: { add: (...a: unknown[]) => queueAdd(...a) }, tier2Queue: { add: (...a: unknown[]) => tier2Add(...a) } }));
 
 import { DeadLetterQueue } from '../DeadLetterQueue';

@@ -1,7 +1,7 @@
 // The app login cannot change tables, so initDb creates the archive and gives it its tenant policy.
 const queries: string[] = [];
 jest.mock('../database', () => ({
-    query: jest.fn(async (sql: string) => { queries.push(sql); return { rows: [], rowCount: 0 }; }),
+    queryAsSystem: jest.fn(async (sql: string) => { queries.push(sql); return { rows: [], rowCount: 0 }; }),
 }));
 jest.mock('../queue', () => ({ dlqQueue: {}, tier2Queue: {} }));
 

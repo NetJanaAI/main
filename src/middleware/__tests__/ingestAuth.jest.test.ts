@@ -8,6 +8,7 @@ jest.mock('../../lib/database', () => {
     return {
         query: q,
         queryWithOrg: q,
+        queryAsSystem: q,
         db: {
             query: q,
         }

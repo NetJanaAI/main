@@ -12,7 +12,11 @@ const SCOPED = [
     'workers/influenceMapWorker', 'workers/scrapeWorker',
     // Jobs that span organisations use queryAsSystem.
     'core/rag/VanishProtocol', 'core/tender-watch/matcher', 'lib/canary', 'lib/scheduler', 'workers/decayRescoreWorker',
+    'routes/admin', 'lib/DeadLetterQueue', 'middleware/ingestAuth',
 ];
+
+// Tables with no row level security: the tenant registry and the process heartbeat.
+const NO_RLS = ['tenants', 'system_canaries'];
 
 it.each(SCOPED)('%s runs no query without an organisation', (name) => {
     const file = path.join(__dirname, '..', '..', `${name}.ts`);
@@ -20,8 +24,9 @@ it.each(SCOPED)('%s runs no query without an organisation', (name) => {
     const unscoped: string[] = [];
     const visit = (node: ts.Node) => {
         if (ts.isCallExpression(node) && /^(query|db\.query|pool\.(query|connect))$/.test(node.expression.getText(source))) {
-            // system_canaries is a process heartbeat with no tenant column.
-            if (!node.getText(source).includes('INSERT INTO system_canaries')) unscoped.push(node.getText(source).slice(0, 80));
+            const tables = [...node.getText(source).matchAll(/\b(?:FROM|INTO|UPDATE|JOIN)\s+(?!SET\b)([a-z_]+)/g)].map((m) => m[1]);
+            const exempt = tables.length > 0 && tables.every((t) => NO_RLS.includes(t));
+            if (!exempt) unscoped.push(node.getText(source).slice(0, 80));
         }
         ts.forEachChild(node, visit);
     };

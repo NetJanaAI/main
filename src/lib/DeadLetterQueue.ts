@@ -10,7 +10,7 @@ export interface FailedAnalysis {
     metadata?: any;
 }
 
-import { query } from './database';
+import { queryAsSystem, queryWithOrg } from './database';
 import { dlqQueue, tier2Queue } from './queue';
 import crypto from 'crypto';
 
@@ -62,7 +62,9 @@ export const DeadLetterQueue = {
         const orgId = ref && UUID_RE.test(ref) ? ref : null;
         const metadata = ref && !orgId ? { ...failure.metadata, organization_ref: ref } : failure.metadata;
         try {
-            await query(
+            // A failure with no owner can only be written by the system role.
+            const run = (sql: string, params: unknown[]) => (orgId ? queryWithOrg(sql, params, orgId) : queryAsSystem(sql, params));
+            await run(
                 'INSERT INTO dead_letter_queue (url, error, raw_text, llm_response, source_queue, organization_id, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7)',
                 [
                     failure.url,
@@ -88,7 +90,7 @@ export const DeadLetterQueue = {
 
     getAll: async (): Promise<FailedAnalysis[]> => {
         try {
-            const result = await query('SELECT * FROM dead_letter_queue ORDER BY created_at DESC LIMIT 100');
+            const result = await queryAsSystem('SELECT * FROM dead_letter_queue ORDER BY created_at DESC LIMIT 100', []);
             return result.rows.map(row => ({
                 id: row.id,
                 timestamp: row.created_at,
@@ -107,11 +109,11 @@ export const DeadLetterQueue = {
     },
 
     delete: async (id: string) => {
-        await query('DELETE FROM dead_letter_queue WHERE id = $1', [id]);
+        await queryAsSystem('DELETE FROM dead_letter_queue WHERE id = $1', [id]);
     },
 
     retry: async (id: string) => {
-        const result = await query('SELECT * FROM dead_letter_queue WHERE id = $1', [id]);
+        const result = await queryAsSystem('SELECT * FROM dead_letter_queue WHERE id = $1', [id]);
         if (result.rows.length === 0) throw new Error("DLQ entry not found");
         
         const row = result.rows[0];
@@ -129,7 +131,7 @@ export const DeadLetterQueue = {
         });
 
         // Remove from DLQ on successful re-enqueue
-        await query('DELETE FROM dead_letter_queue WHERE id = $1', [id]);
+        await queryAsSystem('DELETE FROM dead_letter_queue WHERE id = $1', [id]);
     },
 
     /**
@@ -146,7 +148,7 @@ export const DeadLetterQueue = {
 
         try {
             // Move old entries to archive table
-            const result = await query(`
+            const result = await queryAsSystem(`
                 WITH moved AS (
                     DELETE FROM dead_letter_queue
                     WHERE created_at < NOW() - ($1 || ' days')::INTERVAL

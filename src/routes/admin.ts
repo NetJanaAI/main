@@ -1,6 +1,6 @@
 import { Router, Response, Request } from 'express';
 import { z } from 'zod';
-import { query } from '../lib/database';
+import { query, queryAsSystem } from '../lib/database';
 import crypto from 'crypto';
 import { VanishProtocol } from '../core/rag/VanishProtocol';
 import { DeadLetterQueue } from '../lib/DeadLetterQueue';
@@ -119,12 +119,12 @@ router.post('/tenants/:id/rotate-key', async (req: Request, res: Response) => {
  */
 router.get('/tenants', async (req: Request, res: Response) => {
     try {
-        const result = await query(`
+        const result = await queryAsSystem(`
             SELECT t.id, t.name, t.quota_limit, t.created_at,
                    (SELECT COUNT(*) FROM scrape_results WHERE organization_id = t.id) as current_usage
             FROM tenants t
             ORDER BY t.created_at DESC
-        `);
+        `, []);
         res.json(result.rows);
     } catch (e: any) {
         console.error('[admin] Request failed:', e);
@@ -154,7 +154,7 @@ router.delete('/tenants/:id/vanish', async (req: Request, res: Response) => {
 });
 
 async function dlqOrganization(id: string): Promise<string | null> {
-    const found = await query('SELECT organization_id FROM dead_letter_queue WHERE id = $1', [id]);
+    const found = await queryAsSystem('SELECT organization_id FROM dead_letter_queue WHERE id = $1', [id]);
     return found.rows[0]?.organization_id ?? null;
 }
 
@@ -205,7 +205,7 @@ router.delete('/dlq/:id', async (req: Request, res: Response) => {
  */
 router.get('/security/ips', async (req: Request, res: Response) => {
     try {
-        const result = await query('SELECT * FROM allowed_ips ORDER BY created_at DESC');
+        const result = await queryAsSystem('SELECT * FROM allowed_ips ORDER BY created_at DESC', []);
         res.json(result.rows);
     } catch (e: any) {
         console.error('[admin] Request failed:', e);
@@ -222,7 +222,7 @@ router.post('/security/ips', async (req: Request, res: Response) => {
     const { cidr, label, organization_id } = parsed.data;
 
     try {
-        const result = await query(
+        const result = await queryAsSystem(
             'INSERT INTO allowed_ips (cidr, label, organization_id) VALUES ($1, $2, $3) RETURNING id, cidr, label',
             [cidr, label, organization_id || null]
         );
@@ -248,10 +248,10 @@ router.post('/security/ips', async (req: Request, res: Response) => {
 router.delete('/security/ips/:id', async (req: Request, res: Response) => {
     try {
         const id = req.params.id;
-        const checkRes = await query('SELECT cidr, organization_id FROM allowed_ips WHERE id = $1', [id]);
+        const checkRes = await queryAsSystem('SELECT cidr, organization_id FROM allowed_ips WHERE id = $1', [id]);
         if (checkRes.rows.length === 0) return res.status(404).json({ error: 'Entry not found' });
 
-        await query('DELETE FROM allowed_ips WHERE id = $1', [id]);
+        await queryAsSystem('DELETE FROM allowed_ips WHERE id = $1', [id]);
         res.json({ success: true });
 
         // Audit Log
@@ -305,10 +305,10 @@ router.get('/security/audit', async (req: Request, res: Response) => {
     const adminRole = (req as any).adminRole;
 
     try {
-        const countRes = await query('SELECT COUNT(*) FROM audit_logs');
+        const countRes = await queryAsSystem('SELECT COUNT(*) FROM audit_logs', []);
         const total = parseInt(countRes.rows[0].count, 10);
 
-        const result = await query(`
+        const result = await queryAsSystem(`
             SELECT a.*, t.name as organization_name 
             FROM audit_logs a
             LEFT JOIN tenants t ON a.organization_id = t.id
@@ -356,7 +356,7 @@ router.post('/integrations/craftmyfunnel/test', async (req: Request, res: Respon
             return res.json(result);
         }
 
-        const leadRes = await query('SELECT * FROM lead_cards WHERE lead_id = $1', [leadId]);
+        const leadRes = await queryAsSystem('SELECT * FROM lead_cards WHERE lead_id = $1', [leadId]);
         if (leadRes.rows.length === 0) {
             return res.status(404).json({ error: 'Lead not found' });
         }
