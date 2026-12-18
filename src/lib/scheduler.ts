@@ -1,7 +1,7 @@
 import * as cron from 'node-cron';
 import { connection } from './queue';
 import { enqueueScrape } from './quota';
-import { query } from './database';
+import { queryAsSystem, queryWithOrg } from './database';
 import { Queue } from 'bullmq';
 import { runOnce } from './cronLock';
 
@@ -51,7 +51,7 @@ export function addSchedule(entry: ScheduleEntry) {
             }, { jobId });
 
             // Update last_run timestamp
-            await query(`UPDATE scrape_schedules SET last_run = NOW() WHERE id = $1`, [entry.id]);
+            await queryWithOrg(`UPDATE scrape_schedules SET last_run = NOW() WHERE id = $1`, [entry.id], entry.organization_id);
             console.log(`[Scheduler] Enqueued scheduled scrape for ${entry.domain} (Job: ${jobId})`);
         } catch (err: any) {
             console.error(`[Scheduler] Failed to enqueue scheduled scrape for ${entry.domain}:`, err.message);
@@ -86,7 +86,7 @@ export function listSchedules(): string[] {
  */
 export async function bootstrapSchedules() {
     try {
-        const result = await query(`SELECT * FROM scrape_schedules`);
+        const result = await queryAsSystem(`SELECT * FROM scrape_schedules`, []);
         result.rows.forEach(row => addSchedule(row));
         console.log(`[Scheduler] Bootstrapped ${result.rows.length} scheduled scrapes from DB.`);
 

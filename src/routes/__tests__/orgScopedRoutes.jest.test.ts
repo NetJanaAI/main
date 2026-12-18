@@ -1,4 +1,4 @@
-// These files serve one organisation at a time, so every statement must carry its ID for row level
+// Every statement must name its organisation, or run as the system role, to satisfy row level
 // security. A plain query() would silently return nothing once the app stops logging in as the owner.
 import fs from 'fs';
 import path from 'path';
@@ -10,6 +10,8 @@ const SCOPED = [
     'core/rag/RAGAuditLog', 'core/rag/RAGQueryEngine', 'core/rag/TenantRAGStore', 'lib/ai/token-tracker',
     'standalone/services/CampaignROIAggregator', 'standalone/services/ShareService',
     'workers/influenceMapWorker', 'workers/scrapeWorker',
+    // Jobs that span organisations use queryAsSystem.
+    'core/rag/VanishProtocol', 'core/tender-watch/matcher', 'lib/canary', 'lib/scheduler', 'workers/decayRescoreWorker',
 ];
 
 it.each(SCOPED)('%s runs no query without an organisation', (name) => {

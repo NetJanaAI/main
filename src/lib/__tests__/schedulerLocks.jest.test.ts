@@ -13,7 +13,7 @@ jest.mock('node-cron', () => ({
 jest.mock('../redis', () => ({ getSharedRedisClient: () => ({ set: (...a: any[]) => set(...a) }) }));
 jest.mock('../queue', () => ({ connection: {} }));
 jest.mock('../quota', () => ({ enqueueScrape: (...a: any[]) => enqueueScrape(...a) }));
-jest.mock('../database', () => ({ query: jest.fn().mockResolvedValue({ rows: [] }) }));
+jest.mock('../database', () => ({ queryAsSystem: jest.fn().mockResolvedValue({ rows: [] }), queryWithOrg: jest.fn().mockResolvedValue({ rows: [] }) }));
 jest.mock('bullmq', () => ({ Queue: jest.fn().mockImplementation(() => ({ add: decayAdd })) }));
 
 import { addSchedule, bootstrapSchedules } from '../scheduler';

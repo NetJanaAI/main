@@ -1,17 +1,17 @@
 const post = jest.fn();
 jest.mock('axios', () => ({ __esModule: true, default: { post: (...a: unknown[]) => post(...a) } }));
 jest.mock('../telemetry', () => ({ getSystemHealth: jest.fn() }));
-jest.mock('../database', () => ({ query: jest.fn().mockResolvedValue({ rows: [{ recent_count: '0' }] }) }));
+jest.mock('../database', () => ({ queryAsSystem: jest.fn().mockResolvedValue({ rows: [{ recent_count: '0' }] }) }));
 
 import { getSystemHealth } from '../telemetry';
-import { query } from '../database';
+import { queryAsSystem } from '../database';
 import { HACanary } from '../canary';
 
 describe('HACanary.runHeartbeat', () => {
     const env = { ...process.env };
     beforeEach(() => {
         post.mockReset();
-        (query as jest.Mock).mockClear();
+        (queryAsSystem as jest.Mock).mockClear();
         process.env.SLACK_WEBHOOK_URL = 'https://hooks.example.test/x';
         delete process.env.BRAIN_WEBHOOK_URL;
         (getSystemHealth as jest.Mock).mockResolvedValue({ status: 'UP' });
@@ -20,7 +20,7 @@ describe('HACanary.runHeartbeat', () => {
 
     it('does not run the drought check (the hourly job owns it)', async () => {
         await HACanary.runHeartbeat();
-        expect(query).not.toHaveBeenCalled();
+        expect(queryAsSystem).not.toHaveBeenCalled();
         expect(post).not.toHaveBeenCalled();
     });
 
