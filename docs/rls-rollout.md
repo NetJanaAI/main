@@ -8,6 +8,12 @@ rows are visible and writable only when the table's tenant column equals
 A connection with no tenant context sees nothing. The same SQL is exercised by
 `src/lib/__tests__/rls.jest.test.ts` against a real Postgres (PGlite).
 
+## Testing with the real logins
+`src/lib/__tests__/appLogin.db.jest.test.ts` runs the app against a real Postgres with the owner,
+app and system logins, using the grant statements below. It is skipped unless `RLS_TEST_ADMIN_URL`
+points at the superuser of a throwaway server; it drops and recreates the `netjana_rls_test` database
+and the three roles, so never point it at a server that holds real data.
+
 ## The system role (required before deploying)
 Used by `queryAsSystem`, `withSystemTransaction`, the tenant data purge and `go-pusher`, through
 `SYSTEM_DATABASE_URL`. Create it as the database owner, then restart the app so `initDb` installs its policy:

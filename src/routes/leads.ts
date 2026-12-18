@@ -102,7 +102,7 @@ router.get('/re-engage-queue', async (req, res) => {
         if (!organizationId) return res.status(401).json({ error: "Unauthorized" });
 
         let sql = `
-            SELECT id, domain, friction_score, signals, geo_country, freshness_score, decay_status, signal_captured_at, previous_decay_status
+            SELECT job_id AS id, domain, friction_score, signals, geo_country, freshness_score, decay_status, signal_captured_at, previous_decay_status
             FROM scrape_results
             WHERE organization_id = $1 AND decay_status = 'Cold'
         `;
