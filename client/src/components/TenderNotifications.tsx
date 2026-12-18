@@ -1,27 +1,30 @@
 import { useState, useEffect } from 'react';
 import { Bell, Target } from 'lucide-react';
-import { io } from 'socket.io-client';
+import { useAppStore } from '../store/appStore';
 
 export default function TenderNotifications() {
   const [isOpen, setIsOpen] = useState(false);
   const [matches, setMatches] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
+  // The shared socket is the signed-in one; a socket opened here has no token and is refused.
+  const socket = useAppStore(state => state.socket);
+
   useEffect(() => {
-    const socket = io();
-    
-    socket.on('new_lead', (data: any) => {
-        const lead = data.lead;
-        if (lead && lead.watch_profile_id) {
+    if (!socket) return;
+
+    const onLead = (lead: any) => {
+        if (lead?.watch_profile_id) {
             setMatches(prev => [lead, ...prev].slice(0, 10)); // keep last 10
             setUnreadCount(prev => prev + 1);
         }
-    });
+    };
+    socket.on('new_lead', onLead);
 
     return () => {
-        socket.disconnect();
+        socket.off('new_lead', onLead);
     };
-  }, []);
+  }, [socket]);
 
   const toggleDropdown = () => {
       setIsOpen(!isOpen);

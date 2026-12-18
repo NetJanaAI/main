@@ -71,9 +71,9 @@ export default function Dashboard() {
   useEffect(() => {
     if (!socket) return;
     
-    const handleNewLead = (data: { lead: LeadCard }) => {
+    const handleNewLead = (lead: LeadCard) => {
       // ADVERSARIAL FIX: parse source from lead.source_id, no Math.random() theatre.
-      const sourceIdLower = (data.lead.source_id || '').toLowerCase();
+      const sourceIdLower = (lead.source_id || '').toLowerCase();
       let resolvedSource: string | undefined;
       if (sourceIdLower.includes('indiamart')) resolvedSource = 'IndiaMART';
       else if (sourceIdLower.includes('gem')) resolvedSource = 'GeM Portal';
@@ -82,14 +82,14 @@ export default function Dashboard() {
       // else: leave undefined → renders as UNKNOWN_ORIGIN below
 
       const newSignal = { 
-        ...data.lead,
+        ...lead,
         _sourceLabel: resolvedSource,
       };
 
       setLiveSignals(prev => [newSignal, ...prev].slice(0, 50));
       setStats(prev => ({ 
         totalToday: prev.totalToday + 1,
-        activeHot: data.lead.decay_status === 'HOT' ? prev.activeHot + 1 : prev.activeHot
+        activeHot: lead.decay_status === 'HOT' ? prev.activeHot + 1 : prev.activeHot
       }));
     };
 
@@ -131,9 +131,9 @@ export default function Dashboard() {
 
       {/* Metric Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <StatCard label="Live Signals (Socket)" value={liveSignals.length} icon={Activity} trend={{ value: '12%', isUp: true }} />
+        <StatCard label="Live Signals (Socket)" value={liveSignals.length} icon={Activity} />
         <StatCard label="Protocol Credits" value={creditUsed} icon={Zap} />
-        <StatCard label="High-Velocity Intent" value={stats.activeHot} icon={Target} trend={{ value: '4%', isUp: false }} />
+        <StatCard label="High-Velocity Intent" value={stats.activeHot} icon={Target} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">

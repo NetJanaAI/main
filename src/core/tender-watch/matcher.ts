@@ -76,7 +76,8 @@ export class WatchProfileMatcher {
             signal: rawSignal,
             is_triangulated: false,
             // Override the default org behavior by specifying the matched org
-            organizationId: profile.org_id
+            organizationId: profile.org_id,
+            org_id: profile.org_id
         }, { jobId: `tender-${signalId}` });
 
         console.log(`[WatchMatcher] Matched tender ${payload.bid_id} to profile ${profile.profile_id}. Dispatched to Tier 1.`);
