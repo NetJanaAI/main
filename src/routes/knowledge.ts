@@ -6,7 +6,7 @@ import { TenantRAGStore } from '../core/rag/TenantRAGStore';
 import { ChunkingPipeline } from '../core/rag/ChunkingPipeline';
 import { RAGQueryEngine } from '../core/rag/RAGQueryEngine';
 import { TenantRequest, requireTenant } from '../middleware/tenant';
-import { query } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 
 const router = Router();
 router.use(requireTenant);
@@ -120,7 +120,7 @@ router.get('/sources', async (req: TenantRequest, res: Response) => {
     try {
         const orgId = req.organizationId as string;
 
-        const result = await query(
+        const result = await queryWithOrg(
             `SELECT 
                 source_id,
                 doc_type,
@@ -132,7 +132,7 @@ router.get('/sources', async (req: TenantRequest, res: Response) => {
              WHERE org_id = $1
              GROUP BY source_id, doc_type, entity_id
              ORDER BY last_updated DESC`,
-            [orgId]
+            [orgId], orgId
         );
 
         res.json({
@@ -171,9 +171,9 @@ router.delete('/sources/:sourceId', async (req: TenantRequest, res: Response) =>
         const orgId = req.organizationId as string;
         const { sourceId } = req.params;
 
-        await query(
+        await queryWithOrg(
             `DELETE FROM rag_embeddings WHERE org_id = $1 AND source_id = $2`,
-            [orgId, sourceId]
+            [orgId, sourceId], orgId
         );
 
         res.json({ message: `Source "${sourceId}" successfully purged from knowledge base.` });

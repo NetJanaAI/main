@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
-import { query } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { TenantRequest, requireTenant } from '../middleware/tenant';
 import { EntityIndexer } from '../core/rag/EntityIndexer';
 import { hybridEntityResolver } from '../core/entity-resolution/hybrid-entity-resolver';
@@ -31,12 +31,12 @@ function slugify(text: string): string {
 router.get('/', async (req: TenantRequest, res: Response) => {
     try {
         const orgId = req.organizationId as string;
-        const result = await query(
+        const result = await queryWithOrg(
             `SELECT id, entity_id, slug, title, author_name, version, is_published, created_at, updated_at
              FROM wiki_pages 
              WHERE org_id = $1 AND is_published = TRUE
              ORDER BY updated_at DESC`,
-            [orgId]
+            [orgId], orgId
         );
 
         res.json({
@@ -58,11 +58,11 @@ router.get('/:entityId', async (req: TenantRequest, res: Response) => {
         const orgId = req.organizationId as string;
         const { entityId } = req.params;
 
-        const result = await query(
+        const result = await queryWithOrg(
             `SELECT * FROM wiki_pages 
              WHERE org_id = $1 AND entity_id = $2 AND is_published = TRUE
              LIMIT 1`,
-            [orgId, entityId]
+            [orgId, entityId], orgId
         );
 
         if (result.rows.length > 0) {
@@ -120,10 +120,10 @@ router.put('/:entityId', async (req: TenantRequest, res: Response) => {
         const slug = slugify(title);
 
         // Check existing page
-        const existingRes = await query(
+        const existingRes = await queryWithOrg(
             `SELECT id, version FROM wiki_pages 
              WHERE org_id = $1 AND entity_id = $2 LIMIT 1`,
-            [orgId, entityId]
+            [orgId, entityId], orgId
         );
 
         let pageId: string;
@@ -133,31 +133,31 @@ router.put('/:entityId', async (req: TenantRequest, res: Response) => {
             pageId = existingRes.rows[0].id;
             newVersion = existingRes.rows[0].version + 1;
 
-            await query(
+            await queryWithOrg(
                 `UPDATE wiki_pages 
                  SET title = $1, slug = $2, body_md = $3, author_id = $4, author_name = $5,
                      version = $6, is_published = TRUE, updated_at = NOW()
                  WHERE id = $7`,
-                [title, slug, bodyMd, authorId, authorName, newVersion, pageId]
+                [title, slug, bodyMd, authorId, authorName, newVersion, pageId], orgId
             );
         } else {
             newVersion = 1;
-            const insertRes = await query(
+            const insertRes = await queryWithOrg(
                 `INSERT INTO wiki_pages (
                     org_id, entity_id, slug, title, body_md, author_id, author_name, version, is_published
                  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
                  RETURNING id`,
-                [orgId, entityId, slug, title, bodyMd, authorId, authorName, newVersion]
+                [orgId, entityId, slug, title, bodyMd, authorId, authorName, newVersion], orgId
             );
             pageId = insertRes.rows[0].id;
         }
 
         // Record immutable revision snapshot
-        await query(
+        await queryWithOrg(
             `INSERT INTO wiki_revisions (
                 page_id, org_id, entity_id, body_md, author_id, author_name, version, change_summary
              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [pageId, orgId, entityId, bodyMd, authorId, authorName, newVersion, changeSummary || `Updated to version ${newVersion}`]
+            [pageId, orgId, entityId, bodyMd, authorId, authorName, newVersion, changeSummary || `Updated to version ${newVersion}`], orgId
         );
 
         // Auto-index into RAG Vector Store (background / non-blocking)
@@ -199,13 +199,13 @@ router.get('/:entityId/history', async (req: TenantRequest, res: Response) => {
         const orgId = req.organizationId as string;
         const { entityId } = req.params;
 
-        const result = await query(
+        const result = await queryWithOrg(
             `SELECT id, version, author_name, change_summary, created_at,
                     LENGTH(body_md) as char_count
              FROM wiki_revisions 
              WHERE org_id = $1 AND entity_id = $2
              ORDER BY version DESC`,
-            [orgId, entityId]
+            [orgId, entityId], orgId
         );
 
         res.json({ revisions: result.rows });
@@ -224,11 +224,11 @@ router.get('/:entityId/revisions/:version', async (req: TenantRequest, res: Resp
         const orgId = req.organizationId as string;
         const { entityId, version } = req.params;
 
-        const result = await query(
+        const result = await queryWithOrg(
             `SELECT * FROM wiki_revisions 
              WHERE org_id = $1 AND entity_id = $2 AND version = $3
              LIMIT 1`,
-            [orgId, entityId, parseInt(version, 10)]
+            [orgId, entityId, parseInt(version, 10)], orgId
         );
 
         if (result.rows.length === 0) {
@@ -251,10 +251,10 @@ router.delete('/:entityId', async (req: TenantRequest, res: Response) => {
         const orgId = req.organizationId as string;
         const { entityId } = req.params;
 
-        await query(
+        await queryWithOrg(
             `UPDATE wiki_pages SET is_published = FALSE, updated_at = NOW() 
              WHERE org_id = $1 AND entity_id = $2`,
-            [orgId, entityId]
+            [orgId, entityId], orgId
         );
 
         // Delete from RAG vector store
