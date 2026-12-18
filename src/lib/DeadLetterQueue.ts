@@ -11,7 +11,6 @@ export interface FailedAnalysis {
 }
 
 import { query } from './database';
-import { tenantRlsStatements, TENANT_TABLES } from './db/rlsPolicies';
 import { dlqQueue, tier2Queue } from './queue';
 import crypto from 'crypto';
 
@@ -146,18 +145,6 @@ export const DeadLetterQueue = {
         }
 
         try {
-            // Ensure archive table exists (idempotent)
-            await query(`
-                CREATE TABLE IF NOT EXISTS dead_letter_queue_archive (
-                    LIKE dead_letter_queue INCLUDING ALL,
-                    archived_at TIMESTAMPTZ DEFAULT NOW()
-                )
-            `);
-            // LIKE does not copy row level security, so an archive created here would be readable by every tenant.
-            for (const statement of tenantRlsStatements({ force: false, tables: TENANT_TABLES.filter((t) => t.table === 'dead_letter_queue_archive') })) {
-                await query(statement);
-            }
-
             // Move old entries to archive table
             const result = await query(`
                 WITH moved AS (

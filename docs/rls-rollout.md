@@ -44,7 +44,8 @@ In development and test, system work falls back to `DATABASE_URL`.
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO netjana_app;
    ```
    Then run `initDb` once as the owner: it adds the `netjana_app` policy on the shared tables only when the role exists.
-   Keep the owner role for migrations only (`initDb` needs DDL rights).
+   Keep the owner role for migrations only (`initDb` needs DDL rights): set `MIGRATION_DATABASE_URL`
+   to the owner's connection string and `DATABASE_URL` to `netjana_app`.
 2. **The tenant setting did not reach the statement.** `queryWithOrg` and `queryAsSystem` previously issued
    `set_config(..., true)` outside a transaction, so the setting vanished before the real query. They now wrap
    `BEGIN` / `set_config` / query / `COMMIT` on one client (`queryWithOrg` only now) (also required behind pgbouncer transaction pooling).

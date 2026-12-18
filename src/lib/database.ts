@@ -213,9 +213,21 @@ export async function withSystemTransaction(fn: (client: PoolClient) => Promise<
 export async function initDb() {
     if (!pool) return;
 
+    // Table changes need the owner. Without MIGRATION_DATABASE_URL the app login must be the owner.
+    const ownerUrl = process.env.MIGRATION_DATABASE_URL;
+    if (!ownerUrl) return migrate(pool);
+    const owner = createPool(ownerUrl, 1);
+    try {
+        await migrate(owner);
+    } finally {
+        await owner.end();
+    }
+}
+
+async function migrate(target: Pool) {
     console.log('[Database] Running idempotency migration check...');
 
-    const client = await connectWithRetry(pool);
+    const client = await connectWithRetry(target);
     try {
         await client.query('BEGIN');
         await lockMigrations(client);
