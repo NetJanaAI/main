@@ -12,7 +12,7 @@ const SCOPED = [
     'workers/influenceMapWorker', 'workers/scrapeWorker',
     // Jobs that span organisations use queryAsSystem.
     'core/rag/VanishProtocol', 'core/tender-watch/matcher', 'lib/canary', 'lib/scheduler', 'workers/decayRescoreWorker',
-    'routes/admin', 'lib/DeadLetterQueue', 'middleware/ingestAuth',
+    'routes/admin', 'lib/DeadLetterQueue', 'middleware/ingestAuth', 'dispatcher', 'lib/ai/SovereignFirewall',
 ];
 
 // Tables with no row level security: the tenant registry and the process heartbeat.

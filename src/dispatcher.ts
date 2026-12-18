@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import axios from 'axios';
 import { SovereignFirewall } from './lib/ai/SovereignFirewall'; // Air-gapped logic
-import { query } from './lib/database';
+import { queryAsSystem, queryWithOrg } from './lib/database';
 import { generateCapsule, signCapsule } from './lib/dataCapsule';
 import { getHmacSecret } from './lib/secrets';
 
@@ -61,9 +61,13 @@ export async function sendResults(data: any, organizationId?: string): Promise<v
             console.info('[Dispatcher] BRAIN_WEBHOOK_URL not configured; storing locally and skipping external brain dispatch.');
         }
 
+        // A result with no organisation is kept, readable only by the system role.
+        const run = (sql: string, params: unknown[]) =>
+            organizationId ? queryWithOrg(sql, params, organizationId) : queryAsSystem(sql, params);
+
         // 4. Persistence to Vault
         try {
-            await query(`
+            await run(`
                 INSERT INTO scrape_results (
                     job_id, domain, friction_score, signals, geo_country,
                     estimated_roi, compliance_verified, critic_analysis,
@@ -97,7 +101,7 @@ export async function sendResults(data: any, organizationId?: string): Promise<v
         // Always log the capsule attempt
         let capsuleLogId: string | undefined;
         try {
-            const logResult = await query(`
+            const logResult = await run(`
                 INSERT INTO capsule_log (job_id, domain, capsule, status, organization_id)
                 VALUES ($1, $2, $3, $4, $5) RETURNING id
             `, [jobIdForLog, data.domain, JSON.stringify(capsule), 'pending', organizationId || null]);
@@ -119,28 +123,28 @@ export async function sendResults(data: any, organizationId?: string): Promise<v
                 console.log(`[Dispatcher] Successfully pushed Data Capsule to Convospan Edge.`);
                 // Update capsule log status
                 if (capsuleLogId) {
-                    await query(`UPDATE capsule_log SET status = 'delivered', delivered_at = NOW() WHERE id = $1`, [capsuleLogId]);
+                    await run(`UPDATE capsule_log SET status = 'delivered', delivered_at = NOW() WHERE id = $1`, [capsuleLogId]);
                 }
                 // Upsert campaign as CAPSULE_SENT
-                await query(`
+                await run(`
                     INSERT INTO campaigns (domain, state, capsule_id, organization_id) VALUES ($1, 'CAPSULE_SENT', $2, $3)
                     ON CONFLICT (organization_id, domain) DO UPDATE SET state = 'CAPSULE_SENT', capsule_id = $2, updated_at = NOW()
                 `, [data.domain, capsuleLogId || null, organizationId || null]);
             } catch (edgeError: any) {
                 console.warn(`[Dispatcher] Failed to push to Convospan Edge:`, edgeError.message);
                 if (capsuleLogId) {
-                    await query(`UPDATE capsule_log SET status = 'failed' WHERE id = $1`, [capsuleLogId]);
+                    await run(`UPDATE capsule_log SET status = 'failed' WHERE id = $1`, [capsuleLogId]);
                 }
             }
         } else {
             // No webhook — still upsert campaign as DISCOVERED
             try {
-                await query(`
+                await run(`
                     INSERT INTO campaigns (domain, state, organization_id) VALUES ($1, 'DISCOVERED', $2)
                     ON CONFLICT (organization_id, domain) DO NOTHING
                 `, [data.domain, organizationId || null]);
                 if (capsuleLogId) {
-                    await query(`UPDATE capsule_log SET status = 'ready' WHERE id = $1`, [capsuleLogId]);
+                    await run(`UPDATE capsule_log SET status = 'ready' WHERE id = $1`, [capsuleLogId]);
                 }
             } catch (_) {}
         }

@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
-import { query } from '../database';
+import { queryAsSystem, queryWithOrg } from '../database';
 
 /**
  * SovereignFirewall: A Zero-Knowledge Middleware to mask PII before it leaves the edge node.
@@ -22,7 +22,8 @@ class RegionalVault {
         this.organizationId = organizationId || null;
         const basePath = path.join(process.cwd(), 'data');
         const safeRegionId = path.basename(regionId.toLowerCase());
-        const rawVaultPath = path.join(basePath, `vault_${safeRegionId}.json`);
+        // One file and one key space per organisation, so a placeholder is never shared between them.
+        const rawVaultPath = path.join(basePath, `vault_${safeRegionId}_${path.basename(this.scope)}.json`);
         this.vaultPath = path.normalize(rawVaultPath);
         if (!this.vaultPath.startsWith(basePath)) {
             throw new Error(`Invalid regionId specified, path traversal detected: ${regionId}`);
@@ -60,11 +61,19 @@ class RegionalVault {
         }
     }
 
+    private get scope(): string {
+        return this.organizationId || 'unowned';
+    }
+
+    private run(sql: string, params: unknown[]) {
+        return this.organizationId ? queryWithOrg(sql, params, this.organizationId) : queryAsSystem(sql, params);
+    }
+
     public async store(token: string, original: string, type: string) {
         this.storage.set(token, original);
 
         try {
-            await query(`
+            await this.run(`
                 INSERT INTO pii_vault (token, original_value, pii_type, region_id, organization_id)
                 VALUES ($1, $2, $3, $4, $5)
                 ON CONFLICT (token) DO NOTHING
@@ -77,7 +86,7 @@ class RegionalVault {
             try {
                 // Secondary check to ensure value is unique in Redis as well
                 await this.redis.set(`token:${token}`, original);
-                await this.redis.set(`val:${original}`, token);
+                await this.redis.set(`val:${this.scope}:${original}`, token);
             } catch (e) {
                 console.error('[RegionalVault] Redis Store failed:', e);
             }
@@ -89,7 +98,10 @@ class RegionalVault {
     public async findToken(original: string): Promise<string | undefined> {
         try {
             // Try Postgres first
-            const res = await query('SELECT token FROM pii_vault WHERE original_value = $1 LIMIT 1', [original]);
+            const res = await this.run(
+                'SELECT token FROM pii_vault WHERE original_value = $1 AND organization_id IS NOT DISTINCT FROM $2 LIMIT 1',
+                [original, this.organizationId],
+            );
             if (res && res.rows.length > 0) return res.rows[0].token;
         } catch (e: any) {
              // Postgres not ready or failed, fallback to Redis
@@ -97,7 +109,7 @@ class RegionalVault {
 
         if (this.useRedis && this.redis) {
             try {
-                const token = await this.redis.get(`val:${original}`);
+                const token = await this.redis.get(`val:${this.scope}:${original}`);
                 if (token) return token;
             } catch (e) {
                 console.error('[RegionalVault] Redis lookup failed:', e);

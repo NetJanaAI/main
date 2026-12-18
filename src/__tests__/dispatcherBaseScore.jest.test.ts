@@ -1,7 +1,7 @@
 export {};
 const query = jest.fn();
 
-jest.mock('../lib/database', () => ({ query: (...a: any[]) => query(...a) }));
+jest.mock('../lib/database', () => ({ queryWithOrg: (...a: any[]) => query(...a) }));
 jest.mock('../lib/ai/SovereignFirewall', () => ({ SovereignFirewall: jest.fn() }));
 jest.mock('../lib/dataCapsule', () => ({ generateCapsule: () => ({}), signCapsule: () => 'sig' }));
 jest.mock('../lib/secrets', () => ({ getHmacSecret: () => 'secret' }));

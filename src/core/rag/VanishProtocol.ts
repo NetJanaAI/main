@@ -134,7 +134,7 @@ export class VanishProtocol {
 
         const patterns = [
             `org:${organizationId}:*`, `sources:${organizationId}`, `usage:${organizationId}:*`,
-            `outreach:${organizationId}:*`, `gemini_calls:${organizationId}:*`,
+            `outreach:${organizationId}:*`, `gemini_calls:${organizationId}:*`, `val:${organizationId}:*`,
         ];
         for (const pattern of patterns) {
             try {
