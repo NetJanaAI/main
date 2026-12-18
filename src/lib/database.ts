@@ -1,6 +1,6 @@
 import { Pool, PoolClient } from 'pg';
 import format from 'pg-format';
-import { tenantRlsStatements, SYSTEM_ROLE } from './db/rlsPolicies';
+import { tenantRlsStatements, sharedTableStatements, APP_ROLE, SYSTEM_ROLE } from './db/rlsPolicies';
 import { devFallbacksAllowed } from './secrets';
 import { createMasterSchema } from './db/masterSchema';
 import { lockMigrations, tolerate } from './db/migrationGuards';
@@ -1047,6 +1047,12 @@ export async function initDb() {
         }
         for (const statement of tenantRlsStatements({ force: forceRls, systemAccess })) {
             await client.query(statement);
+        }
+
+        // Skipped until the app role is created; while the app connects as the owner it needs no policy.
+        const appRole = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [APP_ROLE]);
+        if (appRole.rows.length > 0) {
+            for (const statement of sharedTableStatements()) await client.query(statement);
         }
 
         await client.query('COMMIT');

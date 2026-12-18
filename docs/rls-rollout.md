@@ -40,7 +40,10 @@ In development and test, system work falls back to `DATABASE_URL`.
    GRANT USAGE ON SCHEMA public TO netjana_app;
    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO netjana_app;
    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO netjana_app;
+   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO netjana_app;
+   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO netjana_app;
    ```
+   Then run `initDb` once as the owner: it adds the `netjana_app` policy on the shared tables only when the role exists.
    Keep the owner role for migrations only (`initDb` needs DDL rights).
 2. **The tenant setting did not reach the statement.** `queryWithOrg` and `queryAsSystem` previously issued
    `set_config(..., true)` outside a transaction, so the setting vanished before the real query. They now wrap
@@ -66,4 +69,4 @@ Re-run the grep, convert these (tenant-scoped routes to `queryWithOrg`, cross-te
 then enable `RLS_FORCE` in staging first.
 
 ## Not covered
-`org_registry`, `entity_merge_log` and `canonical_entity_cache` are shared reference data with no tenant column.
+`org_registry`, `entity_merge_log` and `canonical_entity_cache` are shared reference data with no tenant column. `org_registry` and `entity_merge_log` carry an `app_shared_access` policy for `netjana_app` only.

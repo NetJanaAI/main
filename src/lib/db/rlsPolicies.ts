@@ -37,6 +37,17 @@ export const POLICY_NAME = 'tenant_isolation';
 export const SYSTEM_POLICY_NAME = 'system_access';
 // Login used for cross-tenant system work. Never grant it to the application's tenant role.
 export const SYSTEM_ROLE = 'netjana_system';
+// The non-owner login the application runs as (docs/rls-rollout.md).
+export const APP_ROLE = 'netjana_app';
+
+// Shared reference tables: RLS is on and there is no tenant column, so the app login needs
+// its own policy or it sees no rows. Named roles only, never TO PUBLIC.
+export function sharedTableStatements(): string[] {
+    return ['org_registry', 'entity_merge_log'].flatMap((table) => [
+        `DROP POLICY IF EXISTS app_shared_access ON ${table}`,
+        `CREATE POLICY app_shared_access ON ${table} TO ${APP_ROLE} USING (true) WITH CHECK (true)`,
+    ]);
+}
 
 // Policies created by earlier migrations; dropped so exactly one policy governs each table.
 const LEGACY_POLICY_NAMES = [
