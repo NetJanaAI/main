@@ -74,6 +74,7 @@ export function setupGeminiWorkers(io: Server) {
         const leadCard = {
             lead_id: uuidv4(),
             org_id: orgId,
+            watch_profile_id: signal.watch_profile_id,
             company_name: signal.company_name_clean,
             geo_state: signal.geo_state,
             sector: signal.sector_inferred,
