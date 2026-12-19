@@ -106,7 +106,9 @@ describe('re-uploads, failed rows and search records', () => {
         const tenant = kind === 'email' ? '55555555-5555-5555-5555-555555555555' : '66666666-6666-6666-6666-666666666666';
         await upload(tenant, 'employee', 'name,companyName,email,phone\nAsha,Acme Steel,asha@acme.example,123');
         await upload(tenant, 'employee', second);
-        expect((await nodes(tenant, 'EMPLOYEE'))[0].data.phone).toBeUndefined();
+        // A different email is a second person; without an email the new company replaces the record.
+        const saved = (await nodes(tenant, 'EMPLOYEE')).map((n) => n.data.phone).sort();
+        expect(saved).toEqual(kind === 'email' ? ['123', undefined] : [undefined]);
     });
 
     it('saves nothing for an employee row whose employer link fails', async () => {
@@ -189,5 +191,31 @@ describe('amounts, alternate spellings and employer changes', () => {
         expect(await employers(tenant)).toEqual(['New Co']);
         await upload(tenant, 'employee', 'name,department\nAsha,Tech');
         expect(await employers(tenant)).toEqual(['New Co']);
+    });
+});
+
+describe('people who share a name', () => {
+    const upload = (tenant: string, csv: string) => CsvIngestionService.ingestCsv('name,companyName,email,phone,linkedinUrl\n' + csv, { type: 'employee', orgId: tenant });
+    const people = async (tenant: string) =>
+        (await pg.query<any>(`SELECT n.data->>'email' AS email, n.data->>'phone' AS phone, o.label AS employer FROM graph_nodes n
+            JOIN graph_edges e ON e.from_id = n.id JOIN graph_nodes o ON o.id = e.to_id
+            WHERE n.type = 'EMPLOYEE' AND n.organization_id = $1::uuid ORDER BY 1`, [tenant])).rows;
+
+    it('keeps each email as its own person, also when the file is uploaded again', async () => {
+        const tenant = 'c0000000-0000-0000-0000-000000000001';
+        const file = 'Asha,Acme Steel,asha@acme.example,123,\nAsha,Acme Steel,asha.k@acme.example,456,\nAsha,New Co,asha@newco.example,,';
+        for (let i = 0; i < 2; i++) expect((await upload(tenant, file)).errors).toEqual([]);
+        expect(await people(tenant)).toEqual([
+            { email: 'asha.k@acme.example', phone: '456', employer: 'Acme Steel' },
+            { email: 'asha@acme.example', phone: '123', employer: 'Acme Steel' },
+            { email: 'asha@newco.example', phone: null, employer: 'New Co' },
+        ]);
+    });
+
+    it('treats the same LinkedIn profile as one person who changed email', async () => {
+        const tenant = 'c0000000-0000-0000-0000-000000000002';
+        await upload(tenant, 'Asha,Acme Steel,asha@acme.example,,https://www.linkedin.com/in/asha/');
+        await upload(tenant, 'Asha,New Co,asha@newco.example,,linkedin.com/in/asha');
+        expect(await people(tenant)).toEqual([{ email: 'asha@newco.example', phone: null, employer: 'New Co' }]);
     });
 });

@@ -382,7 +382,23 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
                 createdAt: new Date().toISOString()
             };
 
-            // Nodes are keyed by name, so a different email or company means a namesake: replace, don't mix.
+            // Nodes are unique per label, so someone else with this name (a different email and no shared
+            // LinkedIn profile) needs a label of their own.
+            const saved: { label: string; email?: string; linkedin?: string; company?: string }[] = (await tx.query(
+                `SELECT label, data->>'email' AS email, data->>'linkedinUrl' AS linkedin, data->>'companyName' AS company
+                   FROM graph_nodes WHERE type = 'EMPLOYEE' AND organization_id = $1::uuid AND data->>'name' = $2
+                  ORDER BY (label = $2) DESC, label`,
+                [orgId, name]
+            )).rows;
+            const profile = (url?: string) => url?.toLowerCase().replace(/^(https?:\/\/)?(www\.)?|\/+$/g, '') || undefined;
+            const open = saved.filter((p) => !email || !p.email);
+            const same = saved.find((p) => email && p.email === email)
+                ?? saved.find((p) => linkedinUrl && profile(p.linkedin) === profile(linkedinUrl))
+                ?? open.find((p) => p.company?.toUpperCase() === companyName.toUpperCase())
+                ?? open[0];
+            const label = same?.label ?? (saved.length ? `${name} (${email})` : name);
+
+            // A new email (same LinkedIn) or, without one, a new company replaces what was saved: don't mix.
             // The company is the same if either its entity or its name matches.
             const nodeRes = await tx.query(
                 `INSERT INTO graph_nodes (type, label, data, organization_id)
@@ -395,7 +411,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
                      ELSE COALESCE(graph_nodes.data, '{}'::jsonb) || (EXCLUDED.data - $4::text[])
                  END
                  RETURNING id, data->>'companyName' AS company`,
-                [name, JSON.stringify({ ...contact, employerEntityId: employer.entityId }), orgId, defaulted]
+                [label, JSON.stringify({ ...contact, employerEntityId: employer.entityId }), orgId, defaulted]
             );
             const employee = nodeRes.rows[0];
             const edgeData = JSON.stringify({ designation, department });
