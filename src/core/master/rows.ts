@@ -1,6 +1,8 @@
 // Turns one uploaded CSV row into a clean contact, or says why it cannot be used. No database here.
 // The thresholds and lists below are the whole rule set: change them here and bump SCORE_VERSION.
-export const SCORE_VERSION = 'v2';
+import { departmentFromTitle, seniorityFromTitle } from './titleRules';
+
+export const SCORE_VERSION = 'v3';
 export const MAX_ROWS = 20_000;
 const MAX_CUSTOM_KEYS = 30;
 const MAX_VALUE_LENGTH = 300;
@@ -123,8 +125,9 @@ export function parseRow(raw: Record<string, string>): RowResult {
             email,
             phone: known.phone ?? null,
             linkedin_url: linkedin,
-            department: known.department ?? null,
-            seniority: known.seniority ?? null,
+            // The file's own value wins; otherwise the job title is read. The score counts only the file's values.
+            department: known.department ?? departmentFromTitle(custom.job_title ?? ''),
+            seniority: known.seniority ?? seniorityFromTitle(custom.job_title ?? ''),
             location: known.location ?? null,
             company_name: companyName,
             company_domain: companyDomain,
