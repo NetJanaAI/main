@@ -692,6 +692,7 @@ async function migrate(target: Pool) {
             );
         `);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_graph_nodes_type_label ON graph_nodes (type, label);`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_graph_nodes_employee_name ON graph_nodes (organization_id, (data->>'name')) WHERE type = 'EMPLOYEE';`);
         await client.query(`ALTER TABLE graph_nodes ENABLE ROW LEVEL SECURITY;`);
 
         // 13. Knowledge Graph Edges
