@@ -26,7 +26,7 @@ function page(rows: Row[], sql: string, params: any[]) {
 }
 
 jest.mock('../../lib/database', () => ({
-    query: async (sql: string, params: any[] = []) => {
+    queryAsSystem: async (sql: string, params: any[] = []) => {
         const s = sql.replace(/\s+/g, ' ');
         if (s.startsWith('SELECT') && s.includes('FROM scrape_results')) {
             const out = page(scrapeRows, s, params);

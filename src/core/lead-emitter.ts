@@ -1,4 +1,4 @@
-import { db } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { Server } from 'socket.io';
 import { CovospanPusher } from './CovospanPusher';
 import { sendCraftMyFunnelLeadSignal } from './CraftMyFunnelPusher';
@@ -57,7 +57,7 @@ export async function emitLeadCard(io: Server, leadData: any) {
             created_at
         ];
 
-        await db.query(query, values);
+        await queryWithOrg(query, values, leadData.org_id);
 
         // FLOW-01: Index lead card into TenantRAGStore immediately after Postgres write.
         // Keeps the lead searchable in the tenant RAG store right after the Postgres write.

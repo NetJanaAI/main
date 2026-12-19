@@ -75,7 +75,7 @@ export class HACanary {
     }
 }
 
-import { query } from './database';
+import { queryAsSystem } from './database';
 
 export class SignalDroughtMonitor {
     /**
@@ -84,11 +84,11 @@ export class SignalDroughtMonitor {
      */
     static async checkDrought() {
         try {
-            const res = await query(`
+            const res = await queryAsSystem(`
                 SELECT count(*) as recent_count
                 FROM lead_cards
                 WHERE created_at >= NOW() - INTERVAL '1 hour'
-            `);
+            `, []);
             const count = parseInt(res.rows[0]?.recent_count || '0', 10);
 
             if (count === 0) {

@@ -7,6 +7,8 @@ jest.mock('../../lib/database', () => {
     const q = jest.fn();
     return {
         query: q,
+        queryWithOrg: q,
+        queryAsSystem: q,
         db: {
             query: q,
         }

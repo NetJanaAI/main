@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe('lead feedback', () => {
     it('reports this tenant its own conversion rate, not the shared one across tenants', async () => {
-        query.mockImplementation(async (sql: string) => {
+        queryWithOrg.mockImplementation(async (sql: string) => {
             if (/SELECT source_id/.test(sql)) return { rows: [{ source_id: 'gem' }] };
             if (/FILTER/.test(sql)) return { rows: [{ contacted: '3', converted: '1' }] };
             return { rows: [] };
@@ -36,7 +36,8 @@ describe('lead feedback', () => {
         const r = res();
         await handler('patch', '/:id/feedback')({ organizationId: ORG, params: { id: LEAD }, body: { status: 'converted' } }, r);
 
-        const own = query.mock.calls.find((c) => /FILTER/.test(c[0]))!;
+        const own = queryWithOrg.mock.calls.find((c) => /FILTER/.test(c[0]))!;
+        expect(queryWithOrg.mock.calls.map((c) => c[2])).toEqual([ORG, ORG, ORG]);
         expect(own[1]).toEqual([ORG, 'gem']);
         expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ conversion_rate: 0.25 }));
     });

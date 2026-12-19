@@ -44,7 +44,7 @@ const syncSignal = jest.fn().mockResolvedValue(undefined);
 jest.mock('../knowledge-graph', () => ({ KnowledgeGraphService: { syncSignal: (...a: any[]) => syncSignal(...a) } }));
 
 const dbQuery = jest.fn();
-jest.mock('../../lib/database', () => ({ db: { query: (...a: any[]) => dbQuery(...a) } }));
+jest.mock('../../lib/database', () => ({ queryWithOrg: (...a: any[]) => dbQuery(...a) }));
 
 import { setupRouterWorker } from '../router';
 
@@ -72,7 +72,7 @@ describe('router attributes signals to the tenant, not the company', () => {
     it('uses the tenant for source settings, graph sync, Redis keys and the routed job', async () => {
         const out = await processor({ id: 's-1', data: signal({ tenant_id: TENANT }) });
 
-        expect(dbQuery).toHaveBeenCalledWith(expect.stringContaining('source_configs'), [TENANT]);
+        expect(dbQuery).toHaveBeenCalledWith(expect.stringContaining('source_configs'), [TENANT], TENANT);
         expect(syncSignal).toHaveBeenCalledWith(expect.objectContaining({ signal_id: 's-1' }), TENANT);
         const job = tier2Add.mock.calls[0][1];
         expect(job.org_id).toBe(TENANT);

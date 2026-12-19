@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { query } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { getCmfConfig, type CmfConfig } from './cmfConnection';
 import { validateTargetUrl } from '../middleware/urlValidator';
 import { pinnedPost } from '../lib/pinnedPost';
@@ -190,7 +190,7 @@ async function logCraftMyFunnelDelivery(
     } = {}
 ) {
     try {
-        await query(
+        await queryWithOrg(
             `INSERT INTO craftmyfunnel_push_log (
                 lead_id, org_id, status, request_sent, ack_received, response_status,
                 detail, triggered_by, attempts, campaign_id, connection_status,
@@ -211,7 +211,7 @@ async function logCraftMyFunnelDelivery(
                 options.verificationMode || null,
                 typeof options.matched === 'boolean' ? options.matched : null,
                 typeof options.safeForAutomation === 'boolean' ? options.safeForAutomation : null,
-            ]
+            ], orgId
         );
     } catch (error: any) {
         console.warn('[CraftMyFunnel] Failed to write push log:', error.message);

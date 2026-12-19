@@ -4,7 +4,7 @@ import { scrapeB2BSignals } from '../engines/b2bScraper';
 import { Server } from 'socket.io';
 import os from 'os';
 import { getSharedRedisClient } from '../lib/redis';
-import { db } from '../lib/database';
+import { db, queryWithOrg } from '../lib/database';
 import { emitToOrg } from '../lib/socketRooms';
 import { enabledSourcesFrom } from '../lib/enabledSources';
 
@@ -52,9 +52,9 @@ export function setupScrapeWorker(io?: Server | null) {
         if (cached) {
             enabledSources = JSON.parse(cached);
         } else {
-            const results = await db.query(
+            const results = await queryWithOrg(
                 `SELECT source_id, is_enabled FROM source_configs WHERE org_id = $1`,
-                [orgId]
+                [orgId], orgId
             );
             enabledSources = enabledSourcesFrom(results.rows);
             await redis.setex(cacheKey, 3600, JSON.stringify(enabledSources));

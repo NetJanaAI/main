@@ -1,5 +1,5 @@
 import express from 'express';
-import { query, queryWithOrg } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { influenceQueue } from '../lib/queue';
 import { getSharedRedisClient } from '../lib/redis';
 import { z } from 'zod';
@@ -102,7 +102,7 @@ router.get('/re-engage-queue', async (req, res) => {
         if (!organizationId) return res.status(401).json({ error: "Unauthorized" });
 
         let sql = `
-            SELECT id, domain, friction_score, signals, geo_country, freshness_score, decay_status, signal_captured_at, previous_decay_status
+            SELECT job_id AS id, domain, friction_score, signals, geo_country, freshness_score, decay_status, signal_captured_at, previous_decay_status
             FROM scrape_results
             WHERE organization_id = $1 AND decay_status = 'Cold'
         `;
@@ -143,7 +143,7 @@ router.post('/:id/enrich-influence', async (req, res) => {
         if (!organizationId) return res.status(401).json({ error: "Unauthorized" });
 
         // Get region from lead
-        const lead = await query("SELECT geo_country FROM scrape_results WHERE job_id = $1 AND organization_id = $2", [leadId, organizationId]);
+        const lead = await queryWithOrg("SELECT geo_country FROM scrape_results WHERE job_id = $1 AND organization_id = $2", [leadId, organizationId], organizationId);
         if (lead.rows.length === 0) return res.status(404).json({ error: "Lead not found" });
 
         const region = lead.rows[0].geo_country?.toLowerCase().includes('uae') ? 'UAE' : 'India';
@@ -221,16 +221,16 @@ router.patch('/:id/feedback', async (req, res) => {
         const now = new Date().toISOString();
         const dateStr = now.split('T')[0];
 
-        const result = await query('SELECT source_id FROM lead_cards WHERE lead_id = $1 AND org_id = $2', [lead_id, orgId]);
+        const result = await queryWithOrg('SELECT source_id FROM lead_cards WHERE lead_id = $1 AND org_id = $2', [lead_id, orgId], orgId);
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'Lead not found' });
         }
 
         const source_id = result.rows[0].source_id;
 
-        await query(
+        await queryWithOrg(
             `UPDATE lead_cards SET feedback_status = $1, feedback_at = $2 WHERE lead_id = $3 AND org_id = $4`,
-            [status, now, lead_id, orgId]
+            [status, now, lead_id, orgId], orgId
         );
 
         await redis.incr(`fb:${source_id}:${status}:${dateStr}`);
@@ -244,11 +244,11 @@ router.patch('/:id/feedback', async (req, res) => {
         await redis.hset(`source_perf:${source_id}`, 'conversion_rate', (globalContacted > 0 ? globalConverted / globalContacted : 0).toString());
 
         // The counters above are shared across tenants for weight calibration; the caller only sees its own results.
-        const own = await query(
+        const own = await queryWithOrg(
             `SELECT COUNT(*) FILTER (WHERE feedback_status = 'contacted') AS contacted,
                     COUNT(*) FILTER (WHERE feedback_status = 'converted') AS converted
              FROM lead_cards WHERE org_id = $1 AND source_id = $2`,
-            [orgId, source_id]
+            [orgId, source_id], orgId
         );
         const contacted = Number(own.rows[0]?.contacted) || 0;
         const converted = Number(own.rows[0]?.converted) || 0;

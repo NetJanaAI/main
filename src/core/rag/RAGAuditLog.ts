@@ -1,4 +1,4 @@
-import { query } from "../../lib/database";
+import { queryWithOrg } from "../../lib/database";
 import { SecureLogger } from "../../utils/logger";
 
 export interface LogEntry {
@@ -22,7 +22,7 @@ export class RAGAuditLog {
             const sanitizedMetadata = entry.metadata ? JSON.parse(SecureLogger.maskPII(JSON.stringify(entry.metadata))) : null;
 
             // 2. Insert into PostgreSQL (Append-only)
-            await query(`
+            await queryWithOrg(`
                 INSERT INTO rag_audit_log (
                     organization_id, namespace, operation, doc_id, request_id, metadata
                 ) VALUES ($1, $2, $3, $4, $5, $6)
@@ -33,7 +33,7 @@ export class RAGAuditLog {
                 sanitizedDocId,
                 entry.requestId || null,
                 sanitizedMetadata
-            ]);
+            ], entry.organizationId);
             
             console.log(`[RAG-Audit] Logged ${entry.operation} on ${entry.namespace}`);
         } catch (e) {

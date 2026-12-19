@@ -1,7 +1,7 @@
 import { Worker, Job } from 'bullmq';
 import { connection } from '../lib/queue';
 import { enqueueScrape, QuotaExceededError } from '../lib/quota';
-import { query } from '../lib/database';
+import { queryAsSystem } from '../lib/database';
 import { calculateDecay } from '../core/signals/intentDecay';
 import { SecureLogger } from '../utils/logger';
 import { Server } from 'socket.io';
@@ -17,7 +17,7 @@ export async function startDecayRescoreWorker(io: Server) {
         // OPS-01: Keyset batching — avoids loading all scrape_results into memory at once.
         // Rows flip to Dead while we walk, so an OFFSET would skip the rows that shift into its place.
         while (true) {
-            const leads = await query(
+            const leads = await queryAsSystem(
                 `SELECT job_id AS id, organization_id, domain AS company_name, domain AS url, 
                         -- Rows stored before base_score was written have 0; start those from the friction score.
                         COALESCE(NULLIF(base_score, 0), friction_score) AS base_score,
@@ -39,7 +39,7 @@ export async function startDecayRescoreWorker(io: Server) {
                 const transitionedToCold = lead.decay_status === 'Warm' && decay.status === 'Cold';
 
                 // 3. Update DB
-                await query(
+                await queryAsSystem(
                     `UPDATE scrape_results SET 
                         freshness_score = $1, 
                         decay_status = $2, 
@@ -85,7 +85,7 @@ export async function startDecayRescoreWorker(io: Server) {
 
                 // 6. Handle Death (Soft-delete — FLOW-06 fix: never hard-DELETE live data)
                 if (decay.status === 'Dead') {
-                    await query(
+                    await queryAsSystem(
                         `INSERT INTO archived_scrape_results
                          SELECT *, NOW() as archived_at, 'Signal expired (Dead status)' as archival_reason
                          FROM scrape_results WHERE job_id = $1
@@ -93,7 +93,7 @@ export async function startDecayRescoreWorker(io: Server) {
                         [lead.id]
                     );
                     // Soft-delete: mark as Dead + set archived_at; do NOT hard DELETE.
-                    await query(
+                    await queryAsSystem(
                         `UPDATE scrape_results SET decay_status = 'Dead', last_decay_calc = NOW() WHERE job_id = $1`,
                         [lead.id]
                     );
@@ -111,7 +111,7 @@ export async function startDecayRescoreWorker(io: Server) {
         try {
             let leadCursor: string | null = null;
             while (true) {
-                const pipelineLeads = await query(
+                const pipelineLeads = await queryAsSystem(
                     `SELECT lead_id, org_id, company_name, intent_score, decay_score, created_at,
                             COALESCE(decay_status, 'Hot') as decay_status
                      FROM lead_cards
@@ -127,7 +127,7 @@ export async function startDecayRescoreWorker(io: Server) {
 
                     const transitionedToCold = lead.decay_status === 'Warm' && decay.status === 'Cold';
 
-                    await query(
+                    await queryAsSystem(
                         `UPDATE lead_cards SET 
                             decay_score = $1,
                             decay_status = $2,
@@ -150,7 +150,7 @@ export async function startDecayRescoreWorker(io: Server) {
 
                     if (decay.status === 'Dead') {
                         // Archive dead pipeline leads (soft delete via status)
-                        await query(
+                        await queryAsSystem(
                             `UPDATE lead_cards SET decay_status = 'Dead', archived_at = NOW() WHERE lead_id = $1`,
                             [lead.lead_id]
                         );

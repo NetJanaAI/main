@@ -1,7 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
-import { query, queryWithOrg } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { getHmacSecret } from '../lib/secrets';
 import { CampaignROIAggregator } from '../standalone/services/CampaignROIAggregator';
 import { ROIPDFGenerator } from '../standalone/services/ROIPDFGenerator';
@@ -95,9 +95,9 @@ router.get('/:id/export/roi-report', async (req, res) => {
         const pdfBuffer = await ROIPDFGenerator.generate(stats, organizationId, hmac, redacted);
 
         // 4. Audit Log
-        await query(
+        await queryWithOrg(
             "INSERT INTO roi_exports (campaign_id, organization_id, hmac_hash, is_redacted) VALUES ($1, $2, $3, $4)",
-            [campaignId, organizationId, hmac, redacted]
+            [campaignId, organizationId, hmac, redacted], organizationId
         );
 
         // 5. Public Share variant (Redis storage)

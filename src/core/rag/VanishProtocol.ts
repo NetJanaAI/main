@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { db, getSystemPool } from '../../lib/database';
+import { getSystemPool, queryAsSystem, withSystemTransaction } from '../../lib/database';
 import { deleteKeysMatching } from '../../lib/cache';
 import { TENANT_TABLES, TenantTable } from '../../lib/db/rlsPolicies';
 import { TenantRAGStore } from './TenantRAGStore';
@@ -33,7 +33,7 @@ export class VanishProtocol {
             const cutoff = new Date();
             cutoff.setDate(cutoff.getDate() - retentionDays);
             
-            const staleLeads = await db.query(
+            const staleLeads = await queryAsSystem(
                 'SELECT job_id, organization_id FROM scrape_results WHERE timestamp < $1',
                 [cutoff.toISOString()]
             );
@@ -47,14 +47,14 @@ export class VanishProtocol {
                 
                 // 3. Move to archive or hard delete based on policy
                 // We'll move to archived_scrape_results for auditability but clear PII
-                await db.query('BEGIN');
-                await db.query(`
-                    INSERT INTO archived_scrape_results 
-                    SELECT *, NOW(), 'Vanish Protocol Purge' FROM scrape_results WHERE job_id = $1
-                `, [lead.job_id]);
-                
-                await db.query('DELETE FROM scrape_results WHERE job_id = $1', [lead.job_id]);
-                await db.query('COMMIT');
+                await withSystemTransaction(async (client) => {
+                    await client.query(`
+                        INSERT INTO archived_scrape_results
+                        SELECT *, NOW(), 'Vanish Protocol Purge' FROM scrape_results WHERE job_id = $1
+                        ON CONFLICT DO NOTHING
+                    `, [lead.job_id]);
+                    await client.query('DELETE FROM scrape_results WHERE job_id = $1', [lead.job_id]);
+                });
             }
 
             console.log(`[Vanish] Sweep completed successfully.`);
@@ -135,7 +135,7 @@ export class VanishProtocol {
 
         const patterns = [
             `org:${organizationId}:*`, `sources:${organizationId}`, `usage:${organizationId}:*`,
-            `outreach:${organizationId}:*`, `gemini_calls:${organizationId}:*`,
+            `outreach:${organizationId}:*`, `gemini_calls:${organizationId}:*`, `val:${organizationId}:*`,
         ];
         for (const pattern of patterns) {
             try {

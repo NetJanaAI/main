@@ -11,7 +11,7 @@ jest.mock('../../lib/quota', () => ({ enqueueScrape: jest.fn(), QuotaExceededErr
 jest.mock('../../config/mode', () => ({ IS_COVOSPAN: false }));
 jest.mock('../../config/featureFlags', () => ({ isFeatureEnabled: () => false, Feature: { AUTONOMOUS_HUNTER: 'h' } }));
 jest.mock('../../utils/logger', () => ({ SecureLogger: { maskPII: (s: string) => s } }));
-jest.mock('../../lib/database', () => ({ query: (t: string, p?: any[]) => state.pg!.query(t, p) }));
+jest.mock('../../lib/database', () => ({ queryAsSystem: (t: string, p?: any[]) => state.pg!.query(t, p) }));
 
 import { startDecayRescoreWorker } from '../decayRescoreWorker';
 

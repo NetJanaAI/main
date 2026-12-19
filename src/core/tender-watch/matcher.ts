@@ -1,4 +1,4 @@
-import { query } from '../../lib/database';
+import { queryAsSystem } from '../../lib/database';
 import { WatchProfile, GeMCollectorPayload } from '../../lib/schemas';
 import { tier1Queue } from '../../lib/queue';
 import { v5 as uuidv5 } from 'uuid';
@@ -21,7 +21,7 @@ export class WatchProfileMatcher {
      * Fetch all active watch profiles across all organizations.
      */
     static async getActiveProfiles(): Promise<WatchProfile[]> {
-        const res = await query(`SELECT * FROM watch_profiles WHERE is_active = TRUE`);
+        const res = await queryAsSystem(`SELECT * FROM watch_profiles WHERE is_active = TRUE`, []);
         return res.rows.map(row => ({
             profile_id: row.profile_id,
             org_id: row.org_id,

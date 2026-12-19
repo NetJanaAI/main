@@ -1,5 +1,5 @@
 import { cache } from '../cache';
-import { db } from '../database';
+import { queryWithOrg } from '../database';
 
 /**
  * TokenTracker — Handles telemetry and persistence for LLM usage.
@@ -53,10 +53,10 @@ export class TokenTracker {
         await cache.incrby(`global:tokens:saved`, tokensSaved);
 
         // 3. Persistent Audit (Postgres) — background fire-and-forget
-        db.query(
+        queryWithOrg(
             `INSERT INTO llm_usage_logs (org_id, role, model, input_tokens, output_tokens, tokens_saved)
              VALUES ($1, $2, $3, $4, $5, $6)`,
-            [orgId, role, model, inputTokens, outputTokens, tokensSaved]
+            [orgId, role, model, inputTokens, outputTokens, tokensSaved], orgId
         ).catch(e => console.warn('[TokenTracker] Log error:', e.message));
     }
 

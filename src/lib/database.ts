@@ -1,6 +1,6 @@
 import { Pool, PoolClient } from 'pg';
 import format from 'pg-format';
-import { tenantRlsStatements, SYSTEM_ROLE } from './db/rlsPolicies';
+import { tenantRlsStatements, sharedTableStatements, APP_ROLE, SYSTEM_ROLE } from './db/rlsPolicies';
 import { devFallbacksAllowed } from './secrets';
 import { createMasterSchema } from './db/masterSchema';
 import { lockMigrations, tolerate } from './db/migrationGuards';
@@ -213,9 +213,21 @@ export async function withSystemTransaction(fn: (client: PoolClient) => Promise<
 export async function initDb() {
     if (!pool) return;
 
+    // Table changes need the owner. Without MIGRATION_DATABASE_URL the app login must be the owner.
+    const ownerUrl = process.env.MIGRATION_DATABASE_URL;
+    if (!ownerUrl) return migrate(pool);
+    const owner = createPool(ownerUrl, 1);
+    try {
+        await migrate(owner);
+    } finally {
+        await owner.end();
+    }
+}
+
+async function migrate(target: Pool) {
     console.log('[Database] Running idempotency migration check...');
 
-    const client = await connectWithRetry(pool);
+    const client = await connectWithRetry(target);
     try {
         await client.query('BEGIN');
         await lockMigrations(client);
@@ -1047,6 +1059,12 @@ export async function initDb() {
         }
         for (const statement of tenantRlsStatements({ force: forceRls, systemAccess })) {
             await client.query(statement);
+        }
+
+        // Skipped until the app role is created; while the app connects as the owner it needs no policy.
+        const appRole = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [APP_ROLE]);
+        if (appRole.rows.length > 0) {
+            for (const statement of sharedTableStatements()) await client.query(statement);
         }
 
         await client.query('COMMIT');

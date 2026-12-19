@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import net from 'net';
-import { query } from '../lib/database';
+import { query, queryAsSystem } from '../lib/database';
 import { DEV_HMAC_SECRET, getApiKeySecret } from '../lib/secrets';
 import { AuditTrail } from '../core/compliance/AuditTrail';
 
@@ -42,7 +42,7 @@ export const ingestAuthGuard = async (req: any, res: Response, next: NextFunctio
     
     // Check dynamic DB allowlist first
     try {
-        const dbIpsRes = await query('SELECT cidr FROM allowed_ips WHERE organization_id IS NULL OR organization_id = $1', [(req as any).organizationId || null]);
+        const dbIpsRes = await queryAsSystem('SELECT cidr FROM allowed_ips WHERE organization_id IS NULL OR organization_id = $1', [(req as any).organizationId || null]);
         const dbIps = dbIpsRes.rows.map(r => r.cidr);
         
         // P0-3 Fix: evaluate each entry as CIDR or exact host (was broken exact-string before)

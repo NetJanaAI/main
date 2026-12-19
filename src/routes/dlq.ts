@@ -1,6 +1,6 @@
 import express from 'express';
 import { z } from 'zod';
-import { query } from '../lib/database';
+import { queryWithOrg } from '../lib/database';
 import { rawSignalsQueue, scrapeQueue } from '../lib/queue';
 
 const router = express.Router();
@@ -18,15 +18,15 @@ router.get('/', async (req: any, res: any) => {
         const limit = 50;
         const offset = (page - 1) * limit;
 
-        const results = await query(`
+        const results = await queryWithOrg(`
             SELECT id, url, error, raw_text, source_queue, created_at
             FROM dead_letter_queue
             WHERE organization_id = $3
             ORDER BY created_at DESC
             LIMIT $1 OFFSET $2
-        `, [limit, offset, orgId]);
+        `, [limit, offset, orgId], orgId);
 
-        const countRes = await query(`SELECT COUNT(*) FROM dead_letter_queue WHERE organization_id = $1`, [orgId]);
+        const countRes = await queryWithOrg(`SELECT COUNT(*) FROM dead_letter_queue WHERE organization_id = $1`, [orgId], orgId);
         const total = parseInt(countRes.rows[0]?.count || '0', 10);
 
         res.json({
@@ -53,7 +53,7 @@ router.post('/:id/retry', async (req: any, res: any) => {
         if (!parsedId.success) return res.status(400).json({ error: 'Invalid id' });
         const dlqId = parsedId.data.id;
 
-        const result = await query(`SELECT * FROM dead_letter_queue WHERE id = $1 AND organization_id = $2`, [dlqId, orgId]);
+        const result = await queryWithOrg(`SELECT * FROM dead_letter_queue WHERE id = $1 AND organization_id = $2`, [dlqId, orgId], orgId);
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'DLQ item not found' });
         }
@@ -82,7 +82,7 @@ router.post('/:id/retry', async (req: any, res: any) => {
         }
 
         // Delete from DLQ after successful re-queue
-        await query(`DELETE FROM dead_letter_queue WHERE id = $1 AND organization_id = $2`, [dlqId, orgId]);
+        await queryWithOrg(`DELETE FROM dead_letter_queue WHERE id = $1 AND organization_id = $2`, [dlqId, orgId], orgId);
 
         res.json({ success: true, message: 'Re-queued successfully' });
     } catch (e: any) {

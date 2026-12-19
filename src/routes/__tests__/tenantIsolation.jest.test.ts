@@ -50,9 +50,11 @@ describe('DLQ', () => {
     const router = require('../dlq').default;
 
     it('lists only the caller tenant rows', async () => {
-        query.mockResolvedValue({ rows: [{ count: '0' }] });
+        queryWithOrg.mockResolvedValue({ rows: [{ count: '0' }] });
         await handler(router, 'get', '/')({ organizationId: ORG_A, query: {} }, mockRes());
-        for (const c of sqlCalls(query)) {
+        expect(queryWithOrg).toHaveBeenCalled();
+        expect(queryWithOrg.mock.calls.every((c) => c[2] === ORG_A)).toBe(true);
+        for (const c of sqlCalls(queryWithOrg)) {
             expect(c.sql).toMatch(/organization_id = \$\d/);
             expect(c.params).toContain(ORG_A);
         }
@@ -62,14 +64,14 @@ describe('DLQ', () => {
         const res = mockRes();
         await handler(router, 'get', '/')({ query: {} }, res);
         expect(res.status).toHaveBeenCalledWith(401);
-        expect(query).not.toHaveBeenCalled();
+        expect(queryWithOrg).not.toHaveBeenCalled();
     });
 
     it('does not retry or delete another tenant item', async () => {
         const res = mockRes();
         const dlqOfB = '5b0c7d52-3c1e-4b52-9a63-1f2d3e4a5b6c';
         await handler(router, 'post', '/:id/retry')({ organizationId: ORG_A, params: { id: dlqOfB } }, res);
-        const calls = sqlCalls(query);
+        const calls = sqlCalls(queryWithOrg);
         expect(calls).toHaveLength(1);
         expect(calls[0].sql).toMatch(/id = \$1 AND organization_id = \$2/);
         expect(calls[0].params).toEqual([dlqOfB, ORG_A]);
@@ -80,7 +82,7 @@ describe('DLQ', () => {
     it('rejects a malformed id before touching the database', async () => {
         const res = mockRes();
         await handler(router, 'post', '/:id/retry')({ organizationId: ORG_A, params: { id: 'not-a-uuid' } }, res);
-        expect(sqlCalls(query)).toHaveLength(0);
+        expect(sqlCalls(queryWithOrg)).toHaveLength(0);
         expect(res.status).toHaveBeenCalledWith(400);
     });
 });
@@ -92,7 +94,7 @@ describe('Leads', () => {
         const res = mockRes();
         await handler(router, 'patch', '/:id/feedback')(
             { organizationId: ORG_A, params: { id: LEAD }, body: { status: 'wrong' } }, res);
-        const calls = sqlCalls(query);
+        const calls = sqlCalls(queryWithOrg);
         expect(calls).toHaveLength(1);
         expect(calls[0].sql).toMatch(/lead_id = \$1 AND org_id = \$2/);
         expect(calls[0].params).toEqual([LEAD, ORG_A]);
@@ -100,10 +102,10 @@ describe('Leads', () => {
     });
 
     it('feedback update is scoped to the tenant', async () => {
-        query.mockResolvedValue({ rows: [{ source_id: 'gem' }] });
+        queryWithOrg.mockResolvedValue({ rows: [{ source_id: 'gem' }] });
         await handler(router, 'patch', '/:id/feedback')(
             { organizationId: ORG_A, params: { id: LEAD }, body: { status: 'wrong' } }, mockRes());
-        const update = sqlCalls(query).find((c) => c.sql.includes('UPDATE lead_cards'))!;
+        const update = sqlCalls(queryWithOrg).find((c) => c.sql.includes('UPDATE lead_cards'))!;
         expect(update.sql).toMatch(/org_id = \$4/);
         expect(update.params[3]).toBe(ORG_A);
     });
@@ -111,7 +113,7 @@ describe('Leads', () => {
     it('enrich-influence cannot probe or queue another tenant lead', async () => {
         const res = mockRes();
         await handler(router, 'post', '/:id/enrich-influence')({ organizationId: ORG_A, params: { id: LEAD } }, res);
-        const calls = sqlCalls(query);
+        const calls = sqlCalls(queryWithOrg);
         expect(calls[0].sql).toMatch(/job_id = \$1 AND organization_id = \$2/);
         expect(calls[0].params).toEqual([LEAD, ORG_A]);
         expect(res.status).toHaveBeenCalledWith(404);
@@ -177,7 +179,9 @@ describe('Shared null-tenant rows', () => {
         await handler(router, 'get', '/')({ organizationId: ORG_A }, mockRes());
         const res = mockRes();
         await handler(router, 'delete', '/:id')({ organizationId: ORG_A, params: { id: 'sched-of-nobody' } }, res);
-        for (const c of sqlCalls(query)) {
+        expect(queryWithOrg).toHaveBeenCalled();
+        expect(queryWithOrg.mock.calls.every((c) => c[2] === ORG_A)).toBe(true);
+        for (const c of sqlCalls(queryWithOrg)) {
             expect(c.sql).not.toMatch(/IS NULL/);
             expect(c.params).toContain(ORG_A);
         }
