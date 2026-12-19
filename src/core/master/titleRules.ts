@@ -7,7 +7,7 @@ const DEPARTMENTS: [string, RegExp][] = [
     ['Procurement', /\b(procurement|purchas\w*|sourcing|vendor management)\b/],
     ['Finance', /\b(finance|financial|accountant|accounting|accounts (payable|receivable|manager|executive)|audit\w*|treasury|tax|cfo|controller)\b/],
     ['Marketing', /\b(marketing|brand|seo|content|communications?|cmo|demand generation)\b/],
-    ['Sales', /\b(sales|business development|account (manager|executive|director)|pre-?sales|lead generation|revenue|cro)\b/],
+    ['Sales', /\b(sales|business development|account (manager|executive|director)|pre ?sales|lead generation|revenue|cro)\b/],
     ['Customer Support', /\b(customer (support|success|service|care)|technical support|help ?desk|service desk)\b/],
     ['Data & Analytics', /\b(data|analytics|business intelligence|machine learning|ai|ml)\b/],
     ['Project Management', /\b(project|program(me)?|delivery|scrum|pmo)\b/],
@@ -21,7 +21,7 @@ const DEPARTMENTS: [string, RegExp][] = [
 
 // Most senior first: "Assistant Vice President" is VP and "Senior Manager" is Manager.
 const SENIORITIES: [string, RegExp][] = [
-    ['Founder', /\b(co-?founder|founder|proprietor|business owner)\b|^owner$/],
+    ['Founder', /\b(co ?founder|founder|proprietor|business owner)\b|^owner$/],
     ['C-Level', /\b(chief [a-z&]+( [a-z&]+)? officer|ceo|cfo|cto|coo|cmo|cio|chro|cro|ciso|managing director|(?<!vice )president)\b/],
     ['VP', /\b(vice president|vp|svp|evp|avp)\b/],
     ['Director', /\bdirector\b/],
@@ -34,7 +34,7 @@ const SENIORITIES: [string, RegExp][] = [
 
 // The employer often trails the title ("Engineer at Sales Corp") and must not be read as part of it.
 function role(title: string): string {
-    const text = title.toLowerCase().split(/ at | @ |\|/)[0].replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+    const text = title.toLowerCase().split(/ at | @ |\|/)[0].replace(/[.\-–—_]/g, ' ').replace(/\s+/g, ' ').trim();
     // An assistant to a senior person holds neither their department nor their level.
     return /\b(assistant|secretary) to\b|\bexecutive assistant\b/.test(text) ? '' : text;
 }

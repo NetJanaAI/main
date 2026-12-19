@@ -23,6 +23,10 @@ describe('department and seniority from a job title', () => {
         ['Consultant', 'Consulting', null],
         ['Cabin Supervisor', null, 'Lead'],
         ['Senior Oracle DBA', 'IT', 'Senior'],
+        ['Vice-President, Business-Development', 'Sales', 'VP'],
+        ['Lead-Generation Executive', 'Sales', null],
+        ['Co-Founder', null, 'Founder'],
+        ['Pre-Sales Manager', 'Sales', 'Manager'],
         ['Ninja', null, null],
         ['', null, null],
     ])('reads "%s"', (title, department, seniority) => {
