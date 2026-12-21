@@ -134,6 +134,36 @@ describe('CsvIngestionService', () => {
             expect(report.errorCount).toBe(1);
             expect(report.errors[0].row).toBe(2);
             expect(report.errors[0].error).toContain('Missing company name');
+            expect(report.status).toBe('failed');
+        });
+
+        it('reports completed only when every row was saved', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name\n"Acme Steel"\n"Borealis Foods"', {
+                type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }
+            });
+            expect(report).toMatchObject({ successCount: 2, errorCount: 0, status: 'completed' });
+        });
+
+        it('reports partial when some rows were saved and some failed', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name\n"Acme Steel"\n""', {
+                type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }
+            });
+            expect(report).toMatchObject({ successCount: 1, errorCount: 1, status: 'partial' });
+        });
+
+        it('reports partial, not failed, when a unified row saves the company but not the contact', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name,Email\n"Acme Steel","buyer@example.com"', {
+                type: 'unified', orgId: TENANT, mapping: { 'Company Name': 'canonicalName', 'Email': 'email' }
+            });
+            expect(report).toMatchObject({ successCount: 0, errorCount: 1, status: 'partial' });
+            expect(report.createdCount + report.updatedCount).toBe(1);
+        });
+
+        it('reports failed, not success, when the file has no rows to save', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name\n', {
+                type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }
+            });
+            expect(report).toMatchObject({ totalRows: 0, successCount: 0, status: 'failed' });
         });
     });
 

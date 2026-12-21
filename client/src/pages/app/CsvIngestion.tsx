@@ -28,6 +28,7 @@ interface PreviewData {
 }
 
 interface IngestReport {
+  status: 'completed' | 'partial' | 'failed';
   totalRows: number;
   successCount: number;
   errorCount: number;
@@ -266,18 +267,18 @@ export default function CsvIngestion() {
 
         {/* Ingestion Report Card */}
         {report && (
-          <div className="p-6 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 space-y-6">
+          <div role="status" className={`p-6 rounded-2xl space-y-6 border ${report.status === 'completed' ? 'bg-emerald-500/5 border-emerald-500/20' : report.status === 'partial' ? 'bg-amber-500/5 border-amber-500/20' : 'bg-rose-500/5 border-rose-500/20'}`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <span className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
-                  <CheckCircle2 className="w-6 h-6" />
+                <span className={`p-2 rounded-lg ${report.status === 'completed' ? 'bg-emerald-500/10 text-emerald-400' : report.status === 'partial' ? 'bg-amber-500/10 text-amber-400' : 'bg-rose-500/10 text-rose-400'}`}>
+                  {report.status === 'completed' ? <CheckCircle2 className="w-6 h-6" /> : <AlertCircle className="w-6 h-6" />}
                 </span>
                 <div>
-                  <h3 className="text-sm font-black uppercase tracking-wider text-emerald-300">
-                    Ingestion Successfully Completed
+                  <h3 className={`text-sm font-black uppercase tracking-wider ${report.status === 'completed' ? 'text-emerald-300' : report.status === 'partial' ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {report.status === 'completed' ? 'Ingestion Successfully Completed' : report.status === 'partial' ? 'Ingestion Partly Completed' : 'Nothing Was Saved'}
                   </h3>
-                  <p className="text-[11px] text-white/40">
-                    Processed {report.totalRows} rows in {(report.durationMs / 1000).toFixed(2)}s
+                  <p className="text-[11px] text-white/60">
+                    {report.successCount} of {report.totalRows} rows saved, {report.errorCount} skipped or failed, in {(report.durationMs / 1000).toFixed(2)}s
                   </p>
                 </div>
               </div>
@@ -308,10 +309,10 @@ export default function CsvIngestion() {
               </div>
             </div>
 
-            {report.errors.length > 0 && (
+            {report.errorCount > 0 && (
               <div className="p-4 rounded-xl bg-rose-500/5 border border-rose-500/10 space-y-2">
                 <span className="text-[10px] uppercase font-bold text-rose-400 tracking-wider">
-                  Skipped / Error Rows ({report.errors.length})
+                  Skipped / Error Rows ({report.errorCount}{report.errors.length < report.errorCount ? `, first ${report.errors.length} shown` : ''})
                 </span>
                 <div className="max-h-40 overflow-y-auto text-[11px] font-mono space-y-1">
                   {report.errors.map((e, idx) => (
