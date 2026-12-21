@@ -151,6 +151,14 @@ describe('CsvIngestionService', () => {
             expect(report).toMatchObject({ successCount: 1, errorCount: 1, status: 'partial' });
         });
 
+        it('reports partial, not failed, when a unified row saves the company but not the contact', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name,Email\n"Acme Steel","buyer@example.com"', {
+                type: 'unified', orgId: TENANT, mapping: { 'Company Name': 'canonicalName', 'Email': 'email' }
+            });
+            expect(report).toMatchObject({ successCount: 0, errorCount: 1, status: 'partial' });
+            expect(report.createdCount + report.updatedCount).toBe(1);
+        });
+
         it('reports failed, not success, when the file has no rows to save', async () => {
             const report = await CsvIngestionService.ingestCsv('Company Name\n', {
                 type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }

@@ -265,7 +265,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         }
 
         return {
-            status: successCount === 0 ? 'failed' : errors.length > 0 ? 'partial' : 'completed',
+            status: successCount + createdCount + updatedCount === 0 ? 'failed' : errors.length > 0 ? 'partial' : 'completed',
             totalRows: records.length,
             successCount,
             errorCount: errors.length,
