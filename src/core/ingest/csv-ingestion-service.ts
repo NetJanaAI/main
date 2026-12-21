@@ -27,6 +27,8 @@ export interface CsvPreviewResult {
 }
 
 export interface IngestReport {
+    /** completed: every row saved. partial: some saved, some failed. failed: nothing was saved. */
+    status: 'completed' | 'partial' | 'failed';
     totalRows: number;
     successCount: number;
     errorCount: number;
@@ -263,6 +265,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
         }
 
         return {
+            status: successCount === 0 ? 'failed' : errors.length > 0 ? 'partial' : 'completed',
             totalRows: records.length,
             successCount,
             errorCount: errors.length,

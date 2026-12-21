@@ -134,6 +134,28 @@ describe('CsvIngestionService', () => {
             expect(report.errorCount).toBe(1);
             expect(report.errors[0].row).toBe(2);
             expect(report.errors[0].error).toContain('Missing company name');
+            expect(report.status).toBe('failed');
+        });
+
+        it('reports completed only when every row was saved', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name\n"Acme Steel"\n"Borealis Foods"', {
+                type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }
+            });
+            expect(report).toMatchObject({ successCount: 2, errorCount: 0, status: 'completed' });
+        });
+
+        it('reports partial when some rows were saved and some failed', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name\n"Acme Steel"\n""', {
+                type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }
+            });
+            expect(report).toMatchObject({ successCount: 1, errorCount: 1, status: 'partial' });
+        });
+
+        it('reports failed, not success, when the file has no rows to save', async () => {
+            const report = await CsvIngestionService.ingestCsv('Company Name\n', {
+                type: 'company', orgId: TENANT, mapping: { 'Company Name': 'canonicalName' }
+            });
+            expect(report).toMatchObject({ totalRows: 0, successCount: 0, status: 'failed' });
         });
     });
 
