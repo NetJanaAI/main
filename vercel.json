@@ -7,6 +7,7 @@
   "redirects": [
     {
       "source": "/:path*",
+      "has": [{ "type": "host", "value": "main-(livid-sigma-40|netjanaais-projects|git-main-netjanaais-projects)\\.vercel\\.app" }],
       "destination": "https://193-122-218-220.sslip.io/:path*",
       "permanent": false
     }
