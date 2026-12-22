@@ -20,14 +20,17 @@ interface TokenStats {
 export default function TokenTelemetry() {
   const [stats, setStats] = useState<TokenStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const fetchStats = async () => {
     try {
       const res = await api.get('/api/telemetry/tokens');
       const data = await res.json();
       setStats(data);
+      setFailed(false);
     } catch (e) {
       console.error('Failed to fetch telemetry:', e);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -35,9 +38,17 @@ export default function TokenTelemetry() {
 
   useEffect(() => {
     fetchStats();
-    const interval = setInterval(fetchStats, 10000); // 10s refresh
+    const interval = setInterval(fetchStats, 60_000);
     return () => clearInterval(interval);
   }, []);
+
+  if (failed && !stats) {
+    return (
+      <div role="alert" className="bg-white/5 border border-white/10 p-6 rounded-2xl text-xs text-white/60">
+        Token usage could not be loaded. Trying again every minute.
+      </div>
+    );
+  }
 
   if (loading || !stats) {
     return (

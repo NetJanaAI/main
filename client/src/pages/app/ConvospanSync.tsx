@@ -78,7 +78,7 @@ export default function ConvospanSync() {
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 15000); // Poll every 15s
+    const interval = setInterval(fetchData, 60_000); // three requests each time
     return () => clearInterval(interval);
   }, []);
 

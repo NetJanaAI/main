@@ -9,7 +9,8 @@ const sharedStore = (prefix: string) => (process.env.NODE_ENV === 'test' ? undef
 export function tierLimit(req: any): number {
     if (req.tenantTier === 'enterprise') return 1000;
     if (req.tenantTier === 'paid') return 500;
-    return 100;
+    // An open dashboard alone asks about 30 times in this window.
+    return 300;
 }
 
 /**
