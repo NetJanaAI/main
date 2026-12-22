@@ -39,6 +39,15 @@ interface IngestReport {
   durationMs: number;
 }
 
+// A proxy or static host can answer with an empty or HTML body; report that, not the JSON parser's error.
+async function readReply(res: Response) {
+  try {
+    return await res.json();
+  } catch {
+    throw new Error(`The server did not send a valid response (HTTP ${res.status}), so the upload could not be confirmed.`);
+  }
+}
+
 const TARGET_FIELDS: Record<IngestType, Array<{ key: string; label: string; required?: boolean }>> = {
   company: [
     { key: 'canonicalName', label: 'Company Legal Name', required: true },
@@ -113,7 +122,7 @@ export default function CsvIngestion() {
         body: formData
       });
 
-      const json = await res.json();
+      const json = await readReply(res);
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'Failed to inspect CSV file');
       }
@@ -163,7 +172,7 @@ export default function CsvIngestion() {
         body: formData
       });
 
-      const json = await res.json();
+      const json = await readReply(res);
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'Ingestion processing failed');
       }

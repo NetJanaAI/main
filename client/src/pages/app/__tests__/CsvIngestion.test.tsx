@@ -43,3 +43,30 @@ it('says completed only when every row was saved', async () => {
   await upload({ ...counts, status: 'completed', successCount: 2, errorCount: 0, errors: [] });
   await waitFor(() => expect(screen.getByText('Ingestion Successfully Completed')).toBeTruthy());
 });
+
+// A static host answers POST /api/... with an empty 405, and GET with index.html.
+const unreadable = (status: number, body: string) => ({ ok: status < 400, status, json: async () => JSON.parse(body) });
+const choose = () => {
+  const { container } = render(<MemoryRouter><CsvIngestion /></MemoryRouter>);
+  const input = container.querySelector('input[type=file]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File(['Company Name\nAcme Steel'], 'rows.csv', { type: 'text/csv' })] } });
+};
+
+it.each([[405, ''], [200, '<!doctype html>']])('says the server gave no valid response to a preview (%i)', async (status, body) => {
+  authFetch.mockResolvedValueOnce(unreadable(status, body));
+  choose();
+  expect(await screen.findByText(new RegExp(`did not send a valid response \\(HTTP ${status}\\)`))).toBeTruthy();
+});
+
+it('says the server gave no valid response to an ingestion', async () => {
+  authFetch.mockResolvedValueOnce(reply(preview)).mockResolvedValueOnce(unreadable(502, ''));
+  choose();
+  fireEvent.click(await screen.findByText(/Execute Ingestion/));
+  expect(await screen.findByText(/did not send a valid response \(HTTP 502\)/)).toBeTruthy();
+});
+
+it('still shows the error the server sent', async () => {
+  authFetch.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ ok: false, error: 'Failed to parse CSV file' }) });
+  choose();
+  expect(await screen.findByText('Failed to parse CSV file')).toBeTruthy();
+});
