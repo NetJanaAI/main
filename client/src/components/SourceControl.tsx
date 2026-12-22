@@ -11,6 +11,7 @@ interface Source {
 const SourceControl: React.FC = () => {
     const [sources, setSources] = useState<Source[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const [toggling, setToggling] = useState<string | null>(null);
 
     useEffect(() => {
@@ -24,6 +25,7 @@ const SourceControl: React.FC = () => {
             setSources(data);
         } catch (e) {
             console.error('Failed to fetch sources', e);
+            setFailed(true);
         } finally {
             setLoading(false);
         }
@@ -51,6 +53,10 @@ const SourceControl: React.FC = () => {
                 <div key={i} className="h-10 bg-slate-800/50 animate-pulse rounded border border-slate-700" />
             ))}
         </div>
+    );
+
+    if (failed) return (
+        <p role="alert" className="p-4 text-xs text-amber-300">Signal sources could not be loaded. Reload the page to try again.</p>
     );
 
     return (

@@ -30,22 +30,23 @@ export default function Dashboard() {
   // Real aggregates from /api/leads/stats
   const [dbStats, setDbStats] = useState<{ total: number; hot: number; warm: number; cold: number; today: number } | null>(null);
   const [dbStatsLoading, setDbStatsLoading] = useState(true);
+  const [dbStatsFailed, setDbStatsFailed] = useState(false);
 
   useEffect(() => {
     const load = async () => {
       try {
         const res = await api.get('/api/leads/stats');
-        const data = await res.json();
-        setDbStats(data);
+        setDbStats(await res.json());
+        setDbStatsFailed(false);
       } catch {
-        setDbStats({ total: 0, hot: 0, warm: 0, cold: 0, today: 0 });
+        // Keep the last numbers on screen: zeros would read as "no leads".
+        setDbStatsFailed(true);
       } finally {
         setDbStatsLoading(false);
       }
     };
     load();
-    // Refresh every 30 seconds
-    const interval = setInterval(load, 30_000);
+    const interval = setInterval(load, 60_000);
     return () => clearInterval(interval);
   }, []);
 
@@ -262,6 +263,11 @@ export default function Dashboard() {
         </section>
       </div>
 
+      {dbStatsFailed && (
+        <p role="alert" className="text-xs text-amber-300">
+          Lead counts could not be loaded{dbStats ? ', so these may be out of date' : ''}. Trying again every minute.
+        </p>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         {dbStatsLoading ? (
           // Loading skeleton

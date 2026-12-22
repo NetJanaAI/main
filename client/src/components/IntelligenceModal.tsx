@@ -46,11 +46,20 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div role="alert" className="bg-[#0F0F0B] border border-white/10 rounded-2xl p-8 space-y-6 text-sm text-white/70">
+          <p>These lead details could not be loaded. Please try again.</p>
+          <button onClick={onClose} className="px-6 py-2 rounded-full border border-white/10 text-white hover:bg-white/5">Close</button>
+        </div>
+      </div>
+    );
+  }
 
   const critic = data.critic_analysis || {};
   const isVerified = critic.isValid || data.corroborated;
-  const groundingScore = Math.round((data.grounding_score || 0.85) * 100);
+  const groundingScore = data.grounding_score == null ? null : Math.round(data.grounding_score * 100);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
@@ -91,9 +100,9 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
                 <Cpu className="w-3 h-3" />
               </div>
               <div className="relative pt-2">
-                <div className="text-4xl font-black text-white">{groundingScore}%</div>
+                <div className="text-4xl font-black text-white">{groundingScore === null ? '—' : `${groundingScore}%`}</div>
                 <div className="h-1.5 w-full bg-white/5 rounded-full mt-3 overflow-hidden">
-                  <div className="h-full bg-emerald-400 transition-all duration-1000" style={{ width: `${groundingScore}%` }} />
+                  <div className="h-full bg-emerald-400 transition-all duration-1000" style={{ width: `${groundingScore ?? 0}%` }} />
                 </div>
                 <p className="text-[9px] text-white/20 mt-2 font-bold uppercase tracking-tight leading-relaxed">
                   Fact-check density across {data.signal_count || 1} independent registries.

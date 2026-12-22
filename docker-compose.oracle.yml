@@ -54,6 +54,8 @@ services:
       PORT: 3000
       SERVE_FRONTEND: "true"
       ROLE: api_only
+      # Caddy is the one proxy in front. Without this every visitor shares Caddy's address and its request limit.
+      TRUST_PROXY: "1"
       CLERK_SECRET_KEY: ${CLERK_SECRET_KEY}
       # Without it Clerk sign-ups create no workspace.
       CLERK_WEBHOOK_SECRET: ${CLERK_WEBHOOK_SECRET:-}
