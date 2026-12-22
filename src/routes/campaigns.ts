@@ -76,7 +76,7 @@ router.post('/:domain/advance', async (req, res) => {
 router.get('/:id/export/roi-report', async (req, res) => {
     try {
         const campaignId = req.params.id;
-        const organizationId = (req as any).organizationId || (req as any).user?.organizationId || req.query.organizationId;
+        const organizationId = (req as any).organizationId;
         const redacted = req.query.share === 'true';
         const avgDealSize = parseFloat(req.query.avgDealSize as string) || 0;
 

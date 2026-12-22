@@ -30,14 +30,16 @@ export const tenantContext = async (req: TenantRequest, res: Response, next: Nex
     const apiKey = req.headers['x-api-key'] as string;
     const authHeader = req.headers.authorization;
     const orgIdHeader = req.headers['x-organization-id'] as string;
+    // Express matches routes whatever their case, so these checks must too.
+    const path = req.path.toLowerCase();
 
-    if (req.path.startsWith('/api/ingest')) {
+    if (path.startsWith('/api/ingest')) {
         return next();
     }
 
     // UI-01: /api/leads/stats requires auth, so aggregate business intelligence is never public.
     const hasAuthMaterial = Boolean(apiKey || authHeader?.startsWith('Bearer ') || orgIdHeader);
-    if (!hasAuthMaterial && !req.path.startsWith('/api')) {
+    if (!hasAuthMaterial && !path.startsWith('/api')) {
         return next();
     }
 
@@ -65,7 +67,7 @@ export const tenantContext = async (req: TenantRequest, res: Response, next: Nex
             }
 
             // Platform admins operate across tenants and may belong to none; /api/admin is theirs only.
-            if (req.path.startsWith('/api/admin') && isPlatformAdmin(clerkUserId)) {
+            if (path.startsWith('/api/admin') && isPlatformAdmin(clerkUserId)) {
                 return next();
             }
         } catch (e) {
@@ -134,7 +136,7 @@ export const tenantContext = async (req: TenantRequest, res: Response, next: Nex
         }
     }
     
-    if (!req.organizationId && req.path.startsWith('/api') && !req.path.startsWith('/api/webhooks/')) {
+    if (!req.organizationId && path.startsWith('/api') && !path.startsWith('/api/webhooks/')) {
         return res.status(401).json({ error: 'Unauthorized: Valid Session or API Key Required' });
     }
 

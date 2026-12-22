@@ -45,6 +45,15 @@ describe('tenantContext public route policy', () => {
         process.env = originalEnv;
     });
 
+    it.each(['/API/leads/stats', '/Api/campaign/x/export/roi-report'])('treats %s like its lower-case address', async (path) => {
+        const { tenantContext } = await loadTenantContext({ NODE_ENV: 'production' });
+        const res = mockResponse();
+        const next: NextFunction = jest.fn();
+        await tenantContext({ path, headers: {} } as any, res, next);
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(next).not.toHaveBeenCalled();
+    });
+
     it('does not allow unauthenticated access to aggregate lead stats', async () => {
         const { tenantContext } = await loadTenantContext({ NODE_ENV: 'production' });
         const req = { path: '/api/leads/stats', headers: {} } as Request;

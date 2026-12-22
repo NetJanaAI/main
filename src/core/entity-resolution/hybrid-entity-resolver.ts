@@ -181,7 +181,7 @@ export class HybridEntityResolver {
         };
 
         // Assert write succeeds before enqueuing to prevent zero-row update races
-        const writeSuccess = await getInstaClient().writeCanonicalEntity(stubEntity);
+        const writeSuccess = await getInstaClient().writeCanonicalEntity(stubEntity, { onlyIfNew: true });
         if (!writeSuccess) {
             console.warn(`[HybridEntityResolver] Initial stub persistence failed for CIN ${cin}; proceeding with caution`);
         }
@@ -424,7 +424,7 @@ export class HybridEntityResolver {
         }
 
         // Write to canonical_entity_cache
-        await getInstaClient().writeCanonicalEntity(fallbackEntity);
+        await getInstaClient().writeCanonicalEntity(fallbackEntity, { onlyIfNew: true });
 
         return fallbackEntity;
     }

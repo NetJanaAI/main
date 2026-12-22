@@ -492,8 +492,10 @@ export class InstaClient {
 
     /**
      * Persists canonical entity to database canonical_entity_cache and updates org_registry.
+     * Every workspace reads these tables: pass onlyIfNew for data that came from a lookup, so it can add a
+     * company but not change one.
      */
-    async writeCanonicalEntity(entity: CanonicalEntity): Promise<boolean> {
+    async writeCanonicalEntity(entity: CanonicalEntity, { onlyIfNew = false } = {}): Promise<boolean> {
         try {
             await query(
                 `INSERT INTO canonical_entity_cache (
@@ -504,7 +506,7 @@ export class InstaClient {
                     group_hierarchy, resolution_method, enrichment_status, updated_at
                 ) VALUES (
                     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW()
-                ) ON CONFLICT (entity_id) DO UPDATE SET
+                ) ON CONFLICT (entity_id) ${onlyIfNew ? 'DO NOTHING' : `DO UPDATE SET
                     canonical_name = EXCLUDED.canonical_name,
                     cin = COALESCE(EXCLUDED.cin, canonical_entity_cache.cin),
                     pan = COALESCE(EXCLUDED.pan, canonical_entity_cache.pan),
@@ -523,7 +525,7 @@ export class InstaClient {
                     group_hierarchy = EXCLUDED.group_hierarchy,
                     resolution_method = EXCLUDED.resolution_method,
                     enrichment_status = EXCLUDED.enrichment_status,
-                    updated_at = NOW()`,
+                    updated_at = NOW()`}`,
                 [
                     entity.entityId,
                     entity.canonicalName,
@@ -548,7 +550,7 @@ export class InstaClient {
             );
 
             // Update org_registry if cin matches
-            if (entity.cin) {
+            if (entity.cin && !onlyIfNew) {
                 await query(
                     `UPDATE org_registry 
                      SET pan = COALESCE($1, pan),
