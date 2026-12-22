@@ -2,6 +2,8 @@
 import { PGlite } from '@electric-sql/pglite';
 
 let pg: PGlite;
+// An ES module, which Jest cannot load on Node 22.
+jest.mock('double-metaphone', () => ({ doubleMetaphone: (word: string) => [word.toUpperCase().slice(0, 4), ''] }));
 jest.mock('axios-retry', () => Object.assign(jest.fn(), { exponentialDelay: jest.fn(), isNetworkOrIdempotentRequestError: jest.fn() }));
 jest.mock('../../../lib/cache', () => ({ cache: { get: jest.fn(async () => null), set: jest.fn(), del: jest.fn() } }));
 jest.mock('../../../lib/queue', () => ({ entityEnrichmentQueue: { add: jest.fn() } }));
