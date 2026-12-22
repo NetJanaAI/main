@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-const pdf = require('pdf-parse');
+import { PDFParse } from 'pdf-parse';
 import { TenantRAGStore } from '../core/rag/TenantRAGStore';
 import { ChunkingPipeline } from '../core/rag/ChunkingPipeline';
 import { RAGQueryEngine } from '../core/rag/RAGQueryEngine';
@@ -69,8 +69,16 @@ router.post('/upload', upload.single('file'), async (req: TenantRequest, res: Re
         let text = '';
 
         if (req.file.mimetype === 'application/pdf') {
-            const data = await pdf(req.file.buffer);
-            text = data.text;
+            const parser = new PDFParse({ data: req.file.buffer });
+            try {
+                // Without page markers, so a scan with no text counts as empty below.
+                text = (await parser.getText({ pageJoiner: '' })).text;
+            } catch (e: any) {
+                console.warn('[Knowledge API] PDF could not be read:', e.message);
+                return res.status(422).json({ error: 'This PDF could not be read. It may be damaged or password-protected.' });
+            } finally {
+                await parser.destroy();
+            }
         } else {
             text = req.file.buffer.toString('utf-8');
         }

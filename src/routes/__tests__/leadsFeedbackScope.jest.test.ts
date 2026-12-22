@@ -47,7 +47,7 @@ describe('lead intelligence', () => {
     it('joins scrape results and influence data only within the lead tenant', async () => {
         await handler('get', '/:id/intelligence')({ organizationId: ORG, params: { id: LEAD } }, res());
         const sql = queryWithOrg.mock.calls[0][0] as string;
-        expect(sql).toMatch(/scrape_results s ON l\.lead_id = s\.job_id AND s\.organization_id = l\.org_id/);
-        expect(sql).toMatch(/lead_influence_data i ON l\.lead_id = i\.lead_id AND i\.organization_id = l\.org_id/);
+        expect(sql).toMatch(/scrape_results s ON l\.lead_id = s\.job_id AND s\.organization_id::text = l\.org_id/);
+        expect(sql).toMatch(/lead_influence_data i ON l\.lead_id = i\.lead_id AND i\.organization_id::text = l\.org_id/);
     });
 });

@@ -42,9 +42,9 @@ router.get('/stats', async (req, res) => {
             alpha_sum: parseInt(row.alpha_sum || '0', 10)
         });
     } catch (error: any) {
-        // DB unavailable — return zeros, not a 500. Dashboard handles null gracefully.
-        console.warn('[Leads Stats] DB query failed, returning zeros:', error.message);
-        res.json({ total: 0, hot: 0, warm: 0, cold: 0, today: 0 });
+        // Zeros would read as "no leads", so say that the numbers are missing.
+        console.error('[Leads Stats] DB query failed:', error.message);
+        res.status(503).json({ error: 'Lead statistics are unavailable right now' });
     }
 });
 
@@ -279,8 +279,8 @@ router.get('/:id/intelligence', async (req: any, res: any) => {
                 s.citations,
                 i.influence_map
             FROM lead_cards l
-            LEFT JOIN scrape_results s ON l.lead_id = s.job_id AND s.organization_id = l.org_id
-            LEFT JOIN lead_influence_data i ON l.lead_id = i.lead_id AND i.organization_id = l.org_id
+            LEFT JOIN scrape_results s ON l.lead_id = s.job_id AND s.organization_id::text = l.org_id
+            LEFT JOIN lead_influence_data i ON l.lead_id = i.lead_id AND i.organization_id::text = l.org_id
             WHERE l.lead_id = $1 AND l.org_id = $2
         `, [lead_id, orgId], orgId);
 
