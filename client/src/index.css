@@ -20,6 +20,17 @@
 }
 
 @layer base {
+  /* The app is dark only; without this, native dropdown lists open white with white text. */
+  :root {
+    color-scheme: dark;
+  }
+
+  option,
+  optgroup {
+    background-color: var(--color-secondary);
+    color: #fff;
+  }
+
   body {
     background: var(--color-background);
     color: #fff;
