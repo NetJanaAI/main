@@ -39,6 +39,8 @@ export interface IngestReport {
     durationMs: number;
 }
 
+const UNKNOWN_COMPANY = 'Unknown Organisation';
+
 // Field synonyms for auto-mapping
 const COMPANY_FIELD_SYNONYMS: Record<string, string[]> = {
     canonicalName: ['company', 'company_name', 'companyname', 'organization', 'organisation', 'entity', 'business_name', 'client', 'name', 'legal_name'],
@@ -353,7 +355,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             throw new Error('Missing employee name');
         }
 
-        const companyName = row.companyName || row.company || 'Unknown Organisation';
+        const companyName = row.companyName || row.company || UNKNOWN_COMPANY;
         const cin = row.cin ? row.cin.toUpperCase().replace(/\s+/g, '') : null;
         const email = row.email ? row.email.toLowerCase().trim() : undefined;
         const phone = row.phone ? row.phone.trim() : undefined;
@@ -385,10 +387,11 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
                 createdAt: new Date().toISOString()
             };
 
-            // Nodes are unique per label, so someone else with this name (a different email and no shared
-            // LinkedIn profile) needs a label of their own.
-            const saved: { label: string; email?: string; linkedin?: string; company?: string }[] = (await tx.query(
-                `SELECT label, data->>'email' AS email, data->>'linkedinUrl' AS linkedin, data->>'companyName' AS company
+            // Nodes are unique per label, so someone else with this name (a different email or company, and no
+            // shared LinkedIn profile) needs a label of their own.
+            const saved: { label: string; email?: string; linkedin?: string; company?: string; entity?: string }[] = (await tx.query(
+                `SELECT label, data->>'email' AS email, data->>'linkedinUrl' AS linkedin, data->>'companyName' AS company,
+                        data->>'employerEntityId' AS entity
                    FROM graph_nodes WHERE type = 'EMPLOYEE' AND organization_id = $1::uuid AND data->>'name' = $2
                   ORDER BY (label = $2) DESC, label`,
                 [orgId, name]
@@ -397,9 +400,10 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             const open = saved.filter((p) => !email || !p.email);
             const same = saved.find((p) => email && p.email === email)
                 ?? saved.find((p) => linkedinUrl && profile(p.linkedin) === profile(linkedinUrl))
-                ?? open.find((p) => p.company?.toUpperCase() === companyName.toUpperCase())
-                ?? open[0];
-            const label = same?.label ?? (saved.length ? `${name} (${email})` : name);
+                ?? open.find((p) => p.entity === employer.entityId || p.company?.toUpperCase() === companyName.toUpperCase())
+                // A namesake at another company is someone else, unless one of the two has no company.
+                ?? open.find((p) => !hasCompany || !p.company || p.company === UNKNOWN_COMPANY);
+            const label = same?.label ?? (saved.length ? `${name} (${email || companyName})` : name);
 
             // A new email (same LinkedIn) or, without one, a new company replaces what was saved: don't mix.
             // The company is the same if either its entity or its name matches.
@@ -408,13 +412,14 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
                  VALUES ('EMPLOYEE', $1, $2, $3::uuid)
                  ON CONFLICT (type, label, organization_id) DO UPDATE SET data = CASE
                      WHEN graph_nodes.data->>'email' <> EXCLUDED.data->>'email'
-                       OR (UPPER(graph_nodes.data->>'companyName') <> UPPER((EXCLUDED.data - $4::text[])->>'companyName')
+                       OR (graph_nodes.data->>'companyName' <> $5
+                           AND UPPER(graph_nodes.data->>'companyName') <> UPPER((EXCLUDED.data - $4::text[])->>'companyName')
                            AND graph_nodes.data->>'employerEntityId' IS DISTINCT FROM (EXCLUDED.data - $4::text[])->>'employerEntityId')
                      THEN EXCLUDED.data
                      ELSE COALESCE(graph_nodes.data, '{}'::jsonb) || (EXCLUDED.data - $4::text[])
                  END
                  RETURNING id, data->>'companyName' AS company`,
-                [label, JSON.stringify({ ...contact, employerEntityId: employer.entityId }), orgId, defaulted]
+                [label, JSON.stringify({ ...contact, employerEntityId: employer.entityId }), orgId, defaulted, UNKNOWN_COMPANY]
             );
             const employee = nodeRes.rows[0];
             const edgeData = JSON.stringify({ designation, department });
@@ -441,7 +446,7 @@ LinkedIn: ${mappedRow.linkedinUrl || 'N/A'}`;
             }
 
             // The saved employer, which a file without a company column leaves in place.
-            const company = employee.company === 'Unknown Organisation' ? undefined : employee.company;
+            const company = employee.company === UNKNOWN_COMPANY ? undefined : employee.company;
             result = { contactId, createdCompany: employer.isNew, company };
         });
 

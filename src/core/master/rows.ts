@@ -8,7 +8,9 @@ const MAX_CUSTOM_KEYS = 30;
 const MAX_VALUE_LENGTH = 300;
 
 const ROLE_ACCOUNTS = new Set(['info', 'sales', 'admin', 'contact', 'support', 'hr', 'careers', 'accounts', 'noreply', 'no-reply', 'office', 'enquiry', 'marketing']);
-const FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'rediffmail.com', 'proton.me', 'protonmail.com', 'aol.com']);
+const FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'rediffmail.com', 'proton.me', 'protonmail.com', 'aol.com',
+    'ymail.com', 'rocketmail.com', 'yahoo.in', 'yahoo.co.uk', 'googlemail.com', 'outlook.in', 'hotmail.co.uk', 'live.in', 'live.co.uk', 'msn.com', 'me.com', 'mac.com',
+    'pm.me', 'gmx.com', 'gmx.net', 'mail.com', 'zohomail.com', 'zohomail.in', 'indiatimes.com', 'rediff.com', 'sify.com']);
 const PLACEHOLDER_NAMES = new Set(['test', 'na', 'n/a', 'none', 'null', 'unknown', 'xxx', '-', '.']);
 // Columns we refuse to store at all.
 const SENSITIVE = /(aadhaa?r|^pan$|pan_?(no|number|card)|passport|^ssn$|social_security|tax_?(id|no|number|identification|identifier)(_|$)|taxpayer|(^|_)tin(_|$)|bank|account_?(no|number)|ifsc|iban|card_?(no|number)|cvv|password|health|medical|blood|religion|caste)/;
@@ -43,6 +45,8 @@ export interface Contact {
     location: string | null;
     company_name: string | null;
     company_domain: string | null;
+    /** True when company_domain was read from the email address, not given in the file. */
+    domain_from_email: boolean;
     industry: string | null;
     parent_company: string | null;
     tags: string[];
@@ -113,7 +117,8 @@ export function parseRow(raw: Record<string, string>): RowResult {
     if (known.phone !== undefined && !USABLE.phone(known.phone)) return { reason: 'invalid_phone' };
 
     const [mailbox, mailDomain] = email ? email.split('@') : ['', ''];
-    const companyDomain = (known.company_domain ? normaliseDomain(known.company_domain) : null)
+    const website = known.company_domain ? normaliseDomain(known.company_domain) : null;
+    const companyDomain = website
         ?? (mailDomain && !FREE_MAIL.has(mailDomain) ? mailDomain : null);
     const companyName = known.company_name ?? companyDomain;
 
@@ -131,6 +136,7 @@ export function parseRow(raw: Record<string, string>): RowResult {
             location: known.location ?? null,
             company_name: companyName,
             company_domain: companyDomain,
+            domain_from_email: !website,
             industry: known.industry ?? null,
             parent_company: known.parent_company ?? null,
             tags: (known.tags ?? '').split(/[;|,]/).map((t) => t.trim()).filter(Boolean).slice(0, 10),

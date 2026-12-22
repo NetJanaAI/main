@@ -31,6 +31,17 @@ export function wouldLoop(parentOf: Map<string, string | null>, child: string, p
     return false;
 }
 
+const words = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
+/** Company names are the same when only case, punctuation or the legal form differs. */
+const companyKey = (name: string) => words(name).join(' ').replace(/( (pvt|private|ltd|limited|llp|llc|inc|corp|corporation|plc|gmbh))+$/, '');
+
+/** Tolerates word order, initials and a missing middle or last name: "RAO, A." is "Asha Rao". */
+export function samePersonName(a: string, b: string): boolean {
+    const [short, long] = [words(a), words(b)].map((w) => w.filter((t) => !/^(mr|mrs|ms|dr|shri|smt)$/.test(t))).sort((x, y) => x.length - y.length);
+    return short.every((s) => long.some((l) => s === l || ((s.length === 1 || l.length === 1) && s[0] === l[0])));
+}
+
 export async function importContacts(
     query: Query,
     orgId: string,
@@ -58,7 +69,7 @@ export async function importContacts(
         [batchId, orgId, records.length],
     );
 
-    // ---- companies: match on domain, then approved alias, then name ----
+    // ---- companies: match on domain (unless the names disagree), then approved alias, then name ----
     const existingCompanies = await query(
         'SELECT id, company_name, domain, parent_company_id, industry FROM companies WHERE organization_id = $1',
         [orgId],
@@ -80,8 +91,23 @@ export async function importContacts(
         if (company) byName.set(a.alias, company);
     }
 
-    const findOrCreate = (name: string, domain: string | null, industry: string | null): Company => {
-        let company = (domain ? byDomain.get(domain) : undefined) ?? byName.get(name.toLowerCase());
+    const findOrCreate = (name: string, domain: string | null, industry: string | null, domainFromEmail = false): Company => {
+        const named = byName.get(name.toLowerCase());
+        const holder = domain ? byDomain.get(domain) : undefined;
+        let company = holder ?? named;
+        if (holder && holder !== named && name !== domain) {
+            // A company known only from email addresses is called after its domain until a row names it.
+            const unnamed = holder.name === domain;
+            if (unnamed && !named) {
+                holder.name = name;
+                holder.changed = true;
+                byName.set(name.toLowerCase(), holder);
+            } else if (unnamed || (domainFromEmail && companyKey(name) !== companyKey(holder.name))) {
+                // Sister companies often share an email domain, so there the name in the file decides.
+                company = named;
+                domain = null;
+            }
+        }
         // Same name but a different website is a different company.
         if (company && domain && company.domain && company.domain !== domain) company = undefined;
         if (!company) {
@@ -97,7 +123,7 @@ export async function importContacts(
     // Companies with a website first, so a parent named in another row joins them instead of duplicating.
     const companyOf = new Map<Contact, Company>();
     for (const { contact } of contacts) {
-        if (contact.company_name) companyOf.set(contact, findOrCreate(contact.company_name, contact.company_domain, contact.industry));
+        if (contact.company_name) companyOf.set(contact, findOrCreate(contact.company_name, contact.company_domain, contact.industry, contact.domain_from_email));
     }
     for (const { contact } of contacts) {
         const company = companyOf.get(contact);
@@ -111,30 +137,9 @@ export async function importContacts(
         }
     }
 
-    const toCompanyRow = (c: Company) => ({ id: c.id, company_name: c.name, domain: c.domain, parent_company_id: c.parent, industry: c.industry });
-    const newCompanies = [...byId.values()].filter((c) => c.isNew);
-    if (newCompanies.length) {
-        await query(
-            `INSERT INTO companies (id, organization_id, company_name, domain, industry)
-             SELECT id, $1, company_name, domain, industry
-             FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, company_name text, domain text, industry text)`,
-            [orgId, JSON.stringify(newCompanies.map(toCompanyRow))],
-        );
-    }
-    // Parents are set here, once every company exists.
-    const touched = [...byId.values()].filter((c) => (c.isNew ? c.parent : c.changed));
-    if (touched.length) {
-        await query(
-            `UPDATE companies c SET domain = x.domain, industry = x.industry, parent_company_id = x.parent_company_id, updated_at = now()
-             FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, domain text, industry text, parent_company_id uuid)
-             WHERE c.organization_id = $1 AND c.id = x.id`,
-            [orgId, JSON.stringify(touched.map(toCompanyRow))],
-        );
-    }
-
     // ---- contacts: identity is the email or the LinkedIn URL, exact match only ----
     const found = await query(
-        `SELECT id::text AS id, email, linkedin_url, phone, department, seniority, normalized_location, company_id, custom_attributes, segment_tags
+        `SELECT id::text AS id, full_name, email, linkedin_url, phone, department, seniority, normalized_location, company_id, custom_attributes, segment_tags
          FROM master_employees
          WHERE organization_id = $1 AND (email = ANY($2::text[]) OR linkedin_url = ANY($3::text[]))`,
         [orgId, contacts.map((c) => c.contact.email).filter(Boolean), contacts.map((c) => c.contact.linkedin_url).filter(Boolean)],
@@ -163,6 +168,8 @@ export async function importContacts(
             || (match && contact.email && match.email && match.email !== contact.email)
             || (match && contact.linkedin_url && match.linkedin_url && match.linkedin_url !== contact.linkedin_url);
         if (conflict) { reject(raw, 'conflicting_identity'); continue; }
+        // A shared mailbox: without a matching LinkedIn profile, another name is another person.
+        if (a && !b && !samePersonName(a.full_name, contact.full_name)) { reject(raw, 'same_email_different_name'); continue; }
 
         const incoming: Record<string, any> = {
             email: contact.email, linkedin_url: contact.linkedin_url, phone: contact.phone,
@@ -197,6 +204,35 @@ export async function importContacts(
             if (!match.segment_tags.includes(tag)) { match.segment_tags.push(tag); changed = true; }
         }
         if (changed) { match.changed = true; remember(match); } else unchanged++;
+    }
+
+    // ---- new companies are saved only when a contact, or a company below them, belongs to them ----
+    const used = new Set<string>();
+    const use = (id: string | null) => {
+        for (let c = id ? byId.get(id) : undefined; c && !used.has(c.id); c = c.parent ? byId.get(c.parent) : undefined) used.add(c.id);
+    };
+    for (const p of people) use(p.company_id);
+    for (const c of byId.values()) if (!c.isNew) use(c.id);
+
+    const toCompanyRow = (c: Company) => ({ id: c.id, company_name: c.name, domain: c.domain, parent_company_id: c.parent, industry: c.industry });
+    const newCompanies = [...byId.values()].filter((c) => c.isNew && used.has(c.id));
+    if (newCompanies.length) {
+        await query(
+            `INSERT INTO companies (id, organization_id, company_name, domain, industry)
+             SELECT id, $1, company_name, domain, industry
+             FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, company_name text, domain text, industry text)`,
+            [orgId, JSON.stringify(newCompanies.map(toCompanyRow))],
+        );
+    }
+    // Parents are set here, once every company exists.
+    const touched = [...newCompanies.filter((c) => c.parent), ...[...byId.values()].filter((c) => !c.isNew && c.changed)];
+    if (touched.length) {
+        await query(
+            `UPDATE companies c SET company_name = x.company_name, domain = x.domain, industry = x.industry, parent_company_id = x.parent_company_id, updated_at = now()
+             FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, company_name text, domain text, industry text, parent_company_id uuid)
+             WHERE c.organization_id = $1 AND c.id = x.id`,
+            [orgId, JSON.stringify(touched.map(toCompanyRow))],
+        );
     }
 
     const inserts = people.filter((p) => p.isNew);

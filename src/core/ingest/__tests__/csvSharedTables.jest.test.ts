@@ -106,9 +106,9 @@ describe('re-uploads, failed rows and search records', () => {
         const tenant = kind === 'email' ? '55555555-5555-5555-5555-555555555555' : '66666666-6666-6666-6666-666666666666';
         await upload(tenant, 'employee', 'name,companyName,email,phone\nAsha,Acme Steel,asha@acme.example,123');
         await upload(tenant, 'employee', second);
-        // A different email is a second person; without an email the new company replaces the record.
+        // A different email or company is a second person; the first one stays as it was.
         const saved = (await nodes(tenant, 'EMPLOYEE')).map((n) => n.data.phone).sort();
-        expect(saved).toEqual(kind === 'email' ? ['123', undefined] : [undefined]);
+        expect(saved).toEqual(['123', undefined]);
     });
 
     it('saves nothing for an employee row whose employer link fails', async () => {
@@ -186,8 +186,8 @@ describe('amounts, alternate spellings and employer changes', () => {
 
     it('moves the employer link when the company changes, and not when the file omits it', async () => {
         const tenant = 'a0000000-0000-0000-0000-000000000004';
-        await upload(tenant, 'employee', 'name,companyName\nAsha,Old Co');
-        await upload(tenant, 'employee', 'name,companyName\nAsha,New Co');
+        await upload(tenant, 'employee', 'name,companyName,email\nAsha,Old Co,asha@mail.example');
+        await upload(tenant, 'employee', 'name,companyName,email\nAsha,New Co,asha@mail.example');
         expect(await employers(tenant)).toEqual(['New Co']);
         await upload(tenant, 'employee', 'name,department\nAsha,Tech');
         expect(await employers(tenant)).toEqual(['New Co']);
@@ -217,5 +217,23 @@ describe('people who share a name', () => {
         await upload(tenant, 'Asha,Acme Steel,asha@acme.example,,https://www.linkedin.com/in/asha/');
         await upload(tenant, 'Asha,New Co,asha@newco.example,,linkedin.com/in/asha');
         expect(await people(tenant)).toEqual([{ email: 'asha@newco.example', phone: null, employer: 'New Co' }]);
+    });
+
+    it('does not replace a namesake at another company when a row has no email', async () => {
+        const tenant = 'c0000000-0000-0000-0000-000000000003';
+        const file = 'Asha,Acme Steel,asha@acme.example,123,\nAsha,New Co,,456,\nAsha,Third Co,,789,';
+        for (let i = 0; i < 2; i++) expect((await upload(tenant, file)).errors).toEqual([]);
+        expect((await people(tenant)).sort((a, b) => a.phone.localeCompare(b.phone))).toEqual([
+            { email: 'asha@acme.example', phone: '123', employer: 'Acme Steel' },
+            { email: null, phone: '456', employer: 'New Co' },
+            { email: null, phone: '789', employer: 'Third Co' },
+        ]);
+    });
+
+    it('still fills in someone saved without a company', async () => {
+        const tenant = 'c0000000-0000-0000-0000-000000000004';
+        await upload(tenant, 'Asha,,,123,');
+        await upload(tenant, 'Asha,Acme Steel,asha@acme.example,,');
+        expect(await people(tenant)).toEqual([{ email: 'asha@acme.example', phone: '123', employer: 'Acme Steel' }]);
     });
 });
