@@ -14,10 +14,14 @@ import {
   Target,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { savedForm } from "../lib/googleReturn";
 import ConnectionNotes from "../components/ConnectionNotes";
+import GoogleSearchTerms from "../components/GoogleSearchTerms";
 
 const ONBOARDING_COMPLETE_KEY = "netjana_onboarding_complete";
 const ONBOARDING_PROFILE_KEY = "netjana_onboarding_profile";
+const SAMPLE_KEYWORDS = "automation, CRM, cloud migration";
+const MAX_KEYWORDS = 100; // the server refuses a watchlist with more
 
 const SOURCE_OPTIONS = [
   { id: "indiamart", label: "Buyer Enquiries", provider: "IndiaMART", note: "Companies actively asking suppliers for quotes." },
@@ -70,14 +74,16 @@ function splitList(value: string) {
 
 export default function SetupWizard() {
   const navigate = useNavigate();
-  const [step, setStep] = useState(0);
+  // Set only when the user is back from signing in at Google on the "Target buyers" step.
+  const [returned] = useState(() => savedForm<SetupForm>());
+  const [step, setStep] = useState(returned ? 1 : 0);
   const [saving, setSaving] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
-  const [form, setForm] = useState<SetupForm>({
+  const [form, setForm] = useState<SetupForm>(returned ?? {
     company: "",
     industry: "",
     goals: ["Find companies ready to buy", "Generate personalized outreach"],
-    keywords: "automation, CRM, cloud migration",
+    keywords: SAMPLE_KEYWORDS,
     regions: "India, UAE",
     minAmount: "0",
     sources: SOURCE_OPTIONS.map(source => source.id),
@@ -91,6 +97,7 @@ export default function SetupWizard() {
     if (step === 0 && !form.company.trim()) return "Add your company name to continue.";
     if (step === 0 && !form.industry.trim()) return "Choose or enter the industry you sell into.";
     if (step === 1 && keywords.length === 0) return "Add at least one buyer keyword.";
+    if (step === 1 && keywords.length > MAX_KEYWORDS) return `Use at most ${MAX_KEYWORDS} keywords.`;
     if (step === 1 && regions.length === 0) return "Add at least one target region.";
     if (step === 2 && form.sources.length === 0) return "Choose at least one intelligence source.";
     return null;
@@ -99,6 +106,15 @@ export default function SetupWizard() {
   const updateForm = (patch: Partial<SetupForm>) => {
     setForm(current => ({ ...current, ...patch }));
     setWarning(null);
+  };
+
+  const addKeywords = (terms: string[]) => {
+    const next = form.keywords === SAMPLE_KEYWORDS ? [] : [...keywords];
+    for (const term of terms) {
+      const keyword = term.replace(/[,\s]+/g, " ").trim(); // a comma would split it in two
+      if (keyword && !next.some(item => item.toLowerCase() === keyword.toLowerCase())) next.push(keyword);
+    }
+    updateForm({ keywords: next.join(", ") });
   };
 
   const toggleGoal = (goal: string) => {
@@ -312,11 +328,13 @@ export default function SetupWizard() {
                         value={form.keywords}
                         onChange={event => updateForm({ keywords: event.target.value })}
                         rows={4}
-                        placeholder="automation, CRM, cloud migration"
+                        placeholder={SAMPLE_KEYWORDS}
                         className="mt-2 w-full rounded-xl bg-white/[0.04] border border-white/10 px-4 py-3 text-sm text-white outline-none focus:border-[#00ffca]/60"
                       />
                       <p className="mt-2 text-xs text-white/35">Separate keywords with commas.</p>
                     </label>
+
+                    <GoogleSearchTerms form={form} onAdd={addKeywords} />
 
                     <div className="grid sm:grid-cols-2 gap-4">
                       <label className="block">
