@@ -74,6 +74,12 @@ export default function TokenTelemetry() {
         </div>
       </div>
 
+      {failed && (
+        <p role="alert" className="text-xs text-amber-300">
+          Token usage could not be loaded, so these numbers may be out of date. Trying again every minute.
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-4">
         <div className="p-4 bg-white/5 border border-white/5 rounded-xl">
           <div className="flex items-center gap-2 mb-2 text-white/40">

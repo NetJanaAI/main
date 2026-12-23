@@ -28,6 +28,7 @@ The database stays on Supabase. It holds no secrets; secrets live in a `.env` fi
 | `GOOGLE_API_KEY` | Google AI Studio |
 | `NETJANA_HMAC_SECRET`, `CONVOSPAN_WEBHOOK_URL`, `CONVOSPAN_API_KEY` | must match the ConvoSpan side |
 | `ALLOWED_ORIGINS` | `https://<NETJANA_DOMAIN>` |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | optional; search terms from Google in setup, see `docs/CONNECTIONS.md` |
 | `SENTRY_DSN`, `SLACK_WEBHOOK_URL`, `PAGERDUTY_ROUTING_KEY` | optional |
 
 ## Run and update

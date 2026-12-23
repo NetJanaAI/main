@@ -68,7 +68,7 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
         {/* Header: Identity & Verity Status */}
         <div className="p-8 border-b border-white/5 flex items-start justify-between bg-gradient-to-br from-white/[0.02] to-transparent">
           <div className="space-y-1">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-3xl font-black tracking-tighter text-white">{data.company_name}</h2>
               <div className={`px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 ${
                 isVerified ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'
@@ -93,7 +93,7 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
         <div className="flex-1 overflow-y-auto p-8 space-y-8 custom-scrollbar">
           
           {/* Top Row: Strategic Metrics */}
-          <div className="grid grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-6 bg-white/[0.02] border border-white/5 rounded-2xl space-y-4">
               <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-white/40">
                 <span>Grounding Score</span>
@@ -135,7 +135,7 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
           </div>
 
           {/* Adversarial Consensus: The "Why Now" Audit */}
-          <div className="grid grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             <div className="space-y-6">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded bg-emerald-500/10 flex items-center justify-center">
@@ -144,7 +144,7 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
                 <h3 className="text-[11px] font-black uppercase tracking-[3px] text-white/60">Advocate Proposal</h3>
               </div>
               
-              <div className="p-8 bg-emerald-500/[0.02] border border-emerald-500/10 rounded-3xl space-y-6 h-full">
+              <div className="p-8 bg-emerald-500/[0.02] border border-emerald-500/10 rounded-3xl space-y-6 md:h-full">
                 <div>
                   <h4 className="text-[10px] font-black uppercase tracking-widest text-emerald-400/60 mb-2">The Opportunity</h4>
                   <p className="text-lg font-medium leading-relaxed text-white">
@@ -192,7 +192,7 @@ export default function IntelligenceModal({ leadId, onClose }: IntelligenceModal
                 <h3 className="text-[11px] font-black uppercase tracking-[3px] text-white/60">Critic Audit</h3>
               </div>
 
-              <div className="p-8 bg-amber-500/[0.02] border border-amber-500/10 rounded-3xl space-y-6 h-full">
+              <div className="p-8 bg-amber-500/[0.02] border border-amber-500/10 rounded-3xl space-y-6 md:h-full">
                 <div>
                   <h4 className="text-[10px] font-black uppercase tracking-widest text-amber-400/60 mb-3">Identified Risks & Friction</h4>
                   <div className="space-y-3">

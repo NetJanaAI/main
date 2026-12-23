@@ -35,5 +35,6 @@ it('keeps the last counts when a refresh fails, and asks at most four times a mi
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
   expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(4);
   expect(screen.getByText('42')).toBeTruthy();
-  expect(screen.getByText(/may be out of date/)).toBeTruthy();
+  expect(screen.getByText(/Lead counts could not be loaded, so these may be out of date/)).toBeTruthy();
+  expect(screen.getByText(/Token usage could not be loaded, so these numbers may be out of date/)).toBeTruthy();
 });
